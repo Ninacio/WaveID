@@ -6,16 +6,23 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 
 logger = logging.getLogger(__name__)
 
 USER_AGENT = "WaveID/0.2 (https://github.com/WaveID)"
+MAX_ATTEMPTS = 5
 _last_request_at = 0.0
+
+# How alike two names must be, from 0 to 1, to count as the same.
+MIN_NAME_LIKENESS = 0.85
 
 
 @dataclass
@@ -32,6 +39,60 @@ class RecordingDetails:
     release: str | None = None
     isrc: str | None = None
     links: list[ExternalLink] = field(default_factory=list)
+
+
+@dataclass
+class NameMatch:
+    likeness: float
+    recording_id: str
+    title: str
+    artist: str
+
+
+def search_by_name(title: str, artist: str) -> list[NameMatch]:
+    """Find recordings whose title and artist both match, best first.
+
+    MusicBrainz scores are relative (the best hit always gets 100, however poor), so
+    the names are compared here instead.
+    """
+    query = f'recording:"{_escape(title)}" AND artist:"{_escape(artist)}"'
+    params = urllib.parse.urlencode({"query": query, "fmt": "json", "limit": 25})
+    try:
+        payload = _get_json(f"https://musicbrainz.org/ws/2/recording?{params}")
+    except (OSError, ValueError) as exc:
+        raise RuntimeError("Could not reach MusicBrainz. Try again in a moment.") from exc
+
+    matches: dict[tuple[str, str], NameMatch] = {}
+    for recording in payload.get("recordings") or []:
+        found_title = str(recording.get("title") or "")
+        credits = recording.get("artist-credit") or []
+        found_artist = _format_artist_credit(credits)
+        # The uploader may be only one of several credited artists.
+        names = [found_artist, *(str(c.get("name") or "") for c in credits)]
+        likeness = min(
+            _likeness(title, found_title), max(_likeness(artist, name) for name in names)
+        )
+        if likeness < MIN_NAME_LIKENESS or not recording.get("id"):
+            continue
+        # A song usually has many recordings with the same names; keep the first.
+        key = (_normalise(found_title), _normalise(found_artist))
+        if key not in matches:
+            matches[key] = NameMatch(likeness, str(recording["id"]), found_title, found_artist)
+    return sorted(matches.values(), key=lambda m: m.likeness, reverse=True)
+
+
+def _escape(text: str) -> str:
+    return re.sub(r'(["\\])', r"\\\1", text)
+
+
+def _normalise(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text).casefold()
+    return "".join(ch for ch in text if ch.isalnum())
+
+
+def _likeness(a: str, b: str) -> float:
+    a, b = _normalise(a), _normalise(b)
+    return SequenceMatcher(None, a, b).ratio() if a and b else 0.0
 
 
 def fetch_recording_details(recording_id: str) -> RecordingDetails | None:
@@ -67,15 +128,22 @@ def fetch_recording_details(recording_id: str) -> RecordingDetails | None:
 
 def _get_json(url: str) -> dict:
     global _last_request_at
-    # MusicBrainz asks for max 1 request per second.
-    elapsed = time.time() - _last_request_at
-    if elapsed < 1.05:
-        time.sleep(1.05 - elapsed)
-
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-    with urllib.request.urlopen(request, timeout=20) as response:
+    attempt = 1
+    while True:
+        # MusicBrainz asks for max 1 request per second.
+        elapsed = time.time() - _last_request_at
+        if elapsed < 1.05:
+            time.sleep(1.05 - elapsed)
         _last_request_at = time.time()
-        return json.loads(response.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            # 503 means it is busy, often because of other people's requests.
+            if exc.code != 503 or attempt == MAX_ATTEMPTS:
+                raise
+            attempt += 1
 
 
 def _format_artist_credit(credits: list[dict]) -> str:

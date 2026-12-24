@@ -122,6 +122,8 @@ All routes are defined in `waveid_backend/main.py`.
 | `POST` | `/auth/verify` | Validate an API key | No (but server must have key configured) |
 | `POST` | `/ingest-track` | Upload and index a reference track | Only if `WAVEID_REQUIRE_API_KEY=true` |
 | `POST` | `/query` | Identify an unknown audio clip | No |
+| `POST` | `/identify` | Look up a full track or SoundCloud link in global databases | No |
+| `GET` | `/identify/status` | Whether global identification is set up | No |
 | `GET` | `/catalogue` | List all indexed tracks | No |
 | `GET` | `/catalogue/{track_id}` | Track detail + segment list | No |
 | `GET` | `/catalogue/{track_id}/audio` | Stream stored reference audio | No |
@@ -176,6 +178,25 @@ Each `QueryMatch` includes `similarity`, `coverage`, `match_strength` (`strong` 
   duplicate_of: { track_id, filename, similarity } | null
 }
 ```
+
+**`POST /identify`** → `IdentifyResponse`
+
+Send a form with either `file` or `soundcloud_url`, not both.
+
+```typescript
+{
+  source_type: "file_upload" | "soundcloud_url"
+  duration_seconds: number
+  identified: boolean
+  message: string // the result, or what is missing from the setup
+  soundcloud: SoundCloudSource | null
+  candidates: IdentifyCandidate[] // title, artist, release, isrc, links
+}
+```
+
+An upload is fingerprinted with Chromaprint (`services/chromaprint_id.py`) and looked up in AcoustID, then MusicBrainz adds the release, ISRC and links (`services/musicbrainz.py`). AcoustID needs the whole track, not a clip.
+
+A SoundCloud link is matched by name only. `services/soundcloud.py` reads the public title and uploader, and MusicBrainz is searched for a recording with the same title and artist. No keys are needed and the audio is never fetched, because SoundCloud's API terms do not allow fingerprinting it.
 
 ---
 
@@ -258,6 +279,9 @@ Steps: wrap file in `FormData` → `POST /query` → optional API key → parse 
 | `getTrack(id)` | `GET /catalogue/{id}` |
 | `getTrackAudioUrl(id)` | URL for `GET /catalogue/{id}/audio` |
 | `queryClip(file)` | `POST /query` |
+| `identifyAudioFile(file)` | `POST /identify` |
+| `identifySoundCloudUrl(url)` | `POST /identify` |
+| `getIdentifyStatus()` | `GET /identify/status` |
 | `ingestTrack(file)` | `POST /ingest-track` |
 | `updateTrackMetadata(id, body)` | `PATCH /catalogue/{id}` |
 | `deleteTrack(id)` | `DELETE /catalogue/{id}` |
@@ -268,7 +292,7 @@ Steps: wrap file in `FormData` → `POST /query` → optional API key → parse 
 
 | File | API calls |
 |------|-----------|
-| `pages/query.tsx` | `queryClip` |
+| `pages/query.tsx` | `queryClip`, `identifyAudioFile`, `identifySoundCloudUrl`, `getIdentifyStatus` |
 | `pages/catalogue.tsx` | `getCatalogue`, `deleteTrack`, `resetCatalogue` |
 | `pages/dashboard.tsx` | `getCatalogue` |
 | `pages/track-detail.tsx` | `getTrack`, `deleteTrack` |
@@ -404,6 +428,7 @@ Vite forwards matching paths to the backend (`vite.config.ts`):
 const apiRoutes = [
   "/health",
   "/query",
+  "/identify",
   "/catalogue",
   "/ingest-track",
   "/reset-catalogue",
@@ -425,7 +450,7 @@ Override backend target with `VITE_BACKEND_URL` when starting Vite.
 
 ## 11. Authentication
 
-Optional API key auth:
+Optional API key auth. Set these in `waveid_platform/.env` (copy `.env.example`) or as environment variables, which win over the file, then restart the server:
 
 | Env var | Effect |
 |---------|--------|
@@ -436,9 +461,9 @@ Frontend **Settings** saves the key to `localStorage`; `api.ts` sends it as `X-A
 
 | Route | Default access |
 |-------|----------------|
-| Query, list catalogue, health, stream audio | Open |
+| Query, identify, list catalogue, health, stream audio | Open |
 | Delete, reset, metadata patch | Requires valid key when server has one configured |
-| Ingest | Requires key only when `WAVEID_REQUIRE_API_KEY=true` |
+| Ingest | Requires key only when `WAVEID_REQUIRE_API_KEY=true` (503 if the server has no key) |
 
 Verify a key from Settings or via:
 
@@ -473,6 +498,7 @@ Examples: `scripts/ingest_dataset.py`, `scripts/run_evaluation.py`, `scripts/que
 | What JSON comes back? | Types in `api.ts`; Pydantic models in `main.py` |
 | Where is data stored? | `data/index/`, `data/reference/`, `data/queries/` |
 | Why did a request fail? | Backend terminal log; response `detail` field |
+| Why is global identification off? | http://localhost:8000/identify/status, then "Settings and Keys" in `README.md` |
 | Interactive testing? | http://localhost:8000/docs |
 
 ---

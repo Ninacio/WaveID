@@ -9,8 +9,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .chromaprint_id import AcoustIdCandidate, lookup_audio_file
-from .musicbrainz import ExternalLink, RecordingDetails, fetch_recording_details
-from .soundcloud import SoundCloudTrack, resolve_and_download_preview
+from .musicbrainz import (
+    ExternalLink,
+    RecordingDetails,
+    fetch_recording_details,
+    search_by_name,
+)
+from .soundcloud import SoundCloudTrack, fetch_track, song_guesses
 
 
 @dataclass
@@ -35,39 +40,48 @@ class IdentifyResult:
 
 
 def identify_soundcloud_url(url: str) -> IdentifyResult:
-    track, temp_path = resolve_and_download_preview(url)
-    try:
-        result = _identify_path(temp_path, source_type="soundcloud_url", soundcloud=track)
-    finally:
-        temp_path.unlink(missing_ok=True)
-    return result
+    """Match a SoundCloud link by its title and artist. Its audio is not used."""
+    track = fetch_track(url)
+    matches = []
+    for title, artist in song_guesses(track):
+        matches = search_by_name(title, artist)
+        if matches:
+            break
+
+    candidates = [
+        _enrich_candidate(AcoustIdCandidate(m.likeness, m.recording_id, m.title, m.artist))
+        for m in matches[:3]
+    ]
+    if candidates:
+        top = candidates[0]
+        message = (
+            f"“{top.title}” by {top.artist} has the same title and artist as this link. "
+            "The audio was not compared."
+        )
+    else:
+        message = (
+            f"No release found with the title and artist of “{track.title}”. It may be "
+            "unreleased, or named differently. If you have the file, upload it instead."
+        )
+    return IdentifyResult(
+        source_type="soundcloud_url",
+        duration_seconds=0.0,
+        identified=bool(candidates),
+        message=message,
+        soundcloud=track,
+        candidates=candidates,
+    )
 
 
 def identify_uploaded_file(path: Path) -> IdentifyResult:
-    return _identify_path(path, source_type="file_upload", soundcloud=None)
-
-
-def _identify_path(
-    path: Path,
-    *,
-    source_type: str,
-    soundcloud: SoundCloudTrack | None,
-) -> IdentifyResult:
+    source_type = "file_upload"
     lookup = lookup_audio_file(path)
     if lookup.error:
-        sc_hint = ""
-        if soundcloud:
-            sc_hint = (
-                f" SoundCloud track resolved as “{soundcloud.title}” by {soundcloud.artist}, "
-                "but global fingerprint lookup could not run."
-            )
         return IdentifyResult(
             source_type=source_type,
             duration_seconds=lookup.duration_seconds,
             identified=False,
-            message=lookup.error + sc_hint,
-            soundcloud=soundcloud,
-            candidates=[],
+            message=lookup.error,
         )
 
     candidates = [_enrich_candidate(c) for c in lookup.candidates[:5]]
@@ -76,11 +90,6 @@ def _identify_path(
     if identified:
         top = candidates[0]
         message = f"Best match: “{top.title}” by {top.artist} ({top.score * 100:.0f}% confidence)."
-    elif soundcloud:
-        message = (
-            f"No confident match in global databases for “{soundcloud.title}”. "
-            "This may be a SoundCloud-only upload with no linked commercial release."
-        )
     else:
         message = "No confident match found in global music databases."
 
@@ -89,7 +98,6 @@ def _identify_path(
         duration_seconds=lookup.duration_seconds,
         identified=identified,
         message=message,
-        soundcloud=soundcloud,
         candidates=candidates,
     )
 

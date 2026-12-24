@@ -60,7 +60,6 @@ from .config import (
     RESET_ON_STARTUP,
     SAMPLE_RATE,
     SEGMENT_SECONDS,
-    SOUNDCLOUD_CONFIGURED,
 )
 from .middleware.frontend import FrontendMiddleware
 from .middleware.security_headers import SecurityHeadersMiddleware
@@ -266,12 +265,9 @@ class ExternalLinkOut(BaseModel):
 
 
 class SoundCloudSourceOut(BaseModel):
-    track_id: str
     title: str
     artist: str
     permalink_url: str
-    artwork_url: str | None = None
-    duration_ms: int = 0
 
 
 class IdentifyCandidateOut(BaseModel):
@@ -295,7 +291,6 @@ class IdentifyResponse(BaseModel):
 
 class IdentifyStatusResponse(BaseModel):
     acoustid_configured: bool
-    soundcloud_configured: bool
     fpcalc_available: bool
 
 
@@ -303,12 +298,9 @@ def _identify_to_response(result: IdentifyResult) -> IdentifyResponse:
     sc = None
     if result.soundcloud is not None:
         sc = SoundCloudSourceOut(
-            track_id=result.soundcloud.track_id,
             title=result.soundcloud.title,
             artist=result.soundcloud.artist,
             permalink_url=result.soundcloud.permalink_url,
-            artwork_url=result.soundcloud.artwork_url,
-            duration_ms=result.soundcloud.duration_ms,
         )
     return IdentifyResponse(
         source_type=result.source_type,
@@ -444,7 +436,12 @@ async def ingest_track(
     tags: str | None = Form(default=None),
 ) -> IngestResponse:
     """Ingest a reference track into the catalogue."""
-    if REQUIRE_API_KEY and API_KEY_CONFIGURED:
+    if REQUIRE_API_KEY:
+        if not API_KEY_CONFIGURED:
+            raise HTTPException(
+                status_code=503,
+                detail="Authentication is not configured on this server.",
+            )
         from .security.auth import _extract_api_key
 
         provided = _extract_api_key(
@@ -519,10 +516,9 @@ async def ingest_track(
 @app.get("/identify/status", response_model=IdentifyStatusResponse)
 @limiter.limit(RATE_LIMIT_DEFAULT)
 async def identify_status(request: Request) -> IdentifyStatusResponse:
-    """Report whether global identification (AcoustID / SoundCloud / fpcalc) is configured."""
+    """Report whether global identification of uploads (AcoustID / fpcalc) is configured."""
     return IdentifyStatusResponse(
         acoustid_configured=ACOUSTID_CONFIGURED,
-        soundcloud_configured=SOUNDCLOUD_CONFIGURED,
         fpcalc_available=fpcalc_available(),
     )
 
@@ -538,7 +534,7 @@ async def identify_global(
     Identify audio against global music databases (AcoustID / MusicBrainz).
 
     Provide either a SoundCloud page URL or an uploaded audio file — not both.
-    SoundCloud audio is streamed in-session only and is not stored in the catalogue.
+    Files are matched by their audio, SoundCloud links by their title and artist.
     """
     has_url = bool(soundcloud_url and soundcloud_url.strip())
     has_file = file is not None and file.filename
