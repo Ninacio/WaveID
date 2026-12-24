@@ -421,8 +421,10 @@ export function QueryPage() {
                           "rounded-lg border border-accent/30 bg-accent/10 px-3 py-2.5 text-xs text-foreground/90"
                         )}
                       >
-                        Multiple tracks scored similarly ({(result.similarity_gap * 100).toFixed(1)}%
-                        gap). Use the players below to verify whether it&apos;s truly the same song.
+                        {result.matches.length > 1
+                          ? "This is the closest track, but the matched moments don't line up well enough to be sure."
+                          : "Only one track came close, and the matched moments don't line up well enough to be sure."}{" "}
+                        Use the players below to check whether it&apos;s the same song.
                       </motion.div>
                     )}
                     {result.matches.map((m, i) => (
@@ -438,7 +440,6 @@ export function QueryPage() {
                           rank={i}
                           queryDuration={result.query_duration}
                           queryFile={file}
-                          similarityGap={result.similarity_gap}
                         />
                       </motion.div>
                     ))}

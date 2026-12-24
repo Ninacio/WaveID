@@ -159,7 +159,7 @@ All routes are defined in `waveid_backend/main.py`.
   confidence_gap: number
   confidence_label: "high" | "medium" | "low"
   query_duration: number
-  similarity_gap: number
+  similarity_gap: number | null // null when only one track matched
 }
 ```
 

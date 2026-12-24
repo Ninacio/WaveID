@@ -50,10 +50,18 @@ CONTRASTIVE_MODEL_PATH = Path(
 QUERY_TRACK_TOP_K = int(os.getenv("WAVEID_QUERY_TRACK_TOP_K", "5"))
 QUERY_EMBEDDING_TOP_K = int(os.getenv("WAVEID_QUERY_EMBEDDING_TOP_K", "5"))
 MIN_TRACK_SCORE = float(os.getenv("WAVEID_MIN_TRACK_SCORE", "0.15"))
-# Minimum raw similarity gap between #1 and #2 for a "high confidence" identification.
-MIN_SIMILARITY_GAP = float(os.getenv("WAVEID_MIN_SIMILARITY_GAP", "0.04"))
-# Raw cosine similarity required for a "strong" same-song match label.
-STRONG_MATCH_SIMILARITY = float(os.getenv("WAVEID_STRONG_MATCH_SIMILARITY", "0.97"))
+
+# Confidence labels (see services/confidence.py). Tuned on transformed 8 s clips,
+# with and without the right song in the catalogue; re-check if the model changes.
+# Below this similarity a match is always "low" confidence.
+MIN_CONFIDENT_SIMILARITY = float(os.getenv("WAVEID_MIN_CONFIDENT_SIMILARITY", "0.90"))
+# Share of clip segments that must agree on timing for "high" / "medium".
+CONFIDENT_ALIGNMENT = float(os.getenv("WAVEID_CONFIDENT_ALIGNMENT", "0.70"))
+PROBABLE_ALIGNMENT = float(os.getenv("WAVEID_PROBABLE_ALIGNMENT", "0.60"))
+# How far apart two segments' time offsets can be and still agree.
+ALIGNMENT_TOLERANCE_SECONDS = float(os.getenv("WAVEID_ALIGNMENT_TOLERANCE_SECONDS", "1.5"))
+# Similarity at which a lone candidate is "medium" without matching timing.
+LONE_MATCH_SIMILARITY = float(os.getenv("WAVEID_LONE_MATCH_SIMILARITY", "0.97"))
 
 # Duplicate detection: when ingesting, warn if an existing track exceeds this
 # average similarity against the new track's sampled segments.

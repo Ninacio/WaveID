@@ -92,7 +92,8 @@ export interface QueryResponse {
   confidence_gap: number
   confidence_label: "high" | "medium" | "low"
   query_duration: number
-  similarity_gap: number
+  /** null when only one track matched (no runner-up to compare with) */
+  similarity_gap: number | null
 }
 
 export interface DuplicateInfo {

@@ -44,18 +44,16 @@ export function MatchCard({
   rank,
   queryDuration,
   queryFile,
-  similarityGap,
 }: {
   match: QueryMatch
   rank: number
   queryDuration: number
   queryFile?: File | null
-  similarityGap: number
 }) {
   const [open, setOpen] = useState(rank === 0)
   const confidencePct = (match.score * 100).toFixed(1)
   const strength = STRENGTH_BADGE[match.match_strength] ?? STRENGTH_BADGE.moderate
-  const explanation = buildCasualExplanation(match, rank, similarityGap)
+  const explanation = buildCasualExplanation(match, rank)
 
   return (
     <motion.div

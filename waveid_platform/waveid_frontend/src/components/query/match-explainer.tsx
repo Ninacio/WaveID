@@ -2,8 +2,7 @@ import type { QueryMatch } from "@/lib/api"
 
 export function buildCasualExplanation(
   match: QueryMatch,
-  rank: number,
-  similarityGap: number
+  rank: number
 ): { headline: string; body: string; caution?: string } {
   const simPct = (match.similarity * 100).toFixed(0)
   const covPct = (match.coverage * 100).toFixed(0)
@@ -15,7 +14,7 @@ export function buildCasualExplanation(
     }
   }
 
-  if (match.match_strength === "weak" && rank === 0 && similarityGap < 0.04) {
+  if (match.match_strength === "weak" && rank === 0 && match.similarity >= 0.9) {
     return {
       headline: "Similar sound, but we're not sure it's the same song",
       body: `Your clip shares some acoustic qualities with this track (${simPct}% fingerprint overlap across ${covPct}% of the clip). That can happen when songs share a genre, tempo, or production style - even if they're different tracks.`,

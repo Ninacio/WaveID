@@ -175,7 +175,7 @@ curl -X POST "http://localhost:8000/query" \
 - `coverage`: Fraction of query segments that matched this track.
 - `hits`: Number of query segments that matched this track.
 - `confidence_gap`: Difference between top-1 and top-2 confidence.
-- `confidence_label`: `high`, `medium`, or `low` based on `confidence_gap`.
+- `confidence_label`: `high`, `medium`, or `low`, based on `similarity` and on whether the matched moments run in the same order as in the reference track.
 
 ---
 

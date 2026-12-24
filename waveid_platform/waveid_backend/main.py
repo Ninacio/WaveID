@@ -45,7 +45,6 @@ from .config import (
     HOP_SECONDS,
     MAX_DURATION_SECONDS,
     MAX_UPLOAD_MB,
-    MIN_SIMILARITY_GAP,
     MIN_TRACK_SCORE,
     MODEL_VERSION,
     MONO,
@@ -61,7 +60,6 @@ from .config import (
     SAMPLE_RATE,
     SEGMENT_SECONDS,
     SOUNDCLOUD_CONFIGURED,
-    STRONG_MATCH_SIMILARITY,
 )
 from .middleware.frontend import FrontendMiddleware
 from .middleware.security_headers import SecurityHeadersMiddleware
@@ -79,6 +77,7 @@ from .services.catalogue import (
     reset_state as reset_catalogue,
     update_track_metadata,
 )
+from .services.confidence import aligned_segments, confidence_label as label_confidence
 from .services.embedding import extract_embedding
 from .services.identify import (
     IdentifyResult,
@@ -229,7 +228,8 @@ class QueryResponse(BaseModel):
     confidence_gap: float
     confidence_label: str
     query_duration: float = 0.0
-    similarity_gap: float = 0.0
+    # None when only one track matched, so there is no runner-up to compare with.
+    similarity_gap: float | None = None
 
 
 class AuthVerifyRequest(BaseModel):
@@ -326,22 +326,7 @@ def _require_api_key_when_configured(
         raise HTTPException(status_code=401, detail="Invalid or missing API key.")
 
 
-def _match_strength(
-    similarity: float,
-    rank: int,
-    top_similarity: float,
-    similarity_gap: float,
-) -> str:
-    """Classify how trustworthy a match is for end users."""
-    if similarity < 0.90:
-        return "weak"
-    if rank == 0 and similarity >= STRONG_MATCH_SIMILARITY and similarity_gap >= MIN_SIMILARITY_GAP:
-        return "strong"
-    if rank > 0 and (top_similarity - similarity) < MIN_SIMILARITY_GAP:
-        return "weak"
-    if similarity >= 0.93:
-        return "moderate"
-    return "weak"
+_STRENGTH_BY_LABEL = {"high": "strong", "medium": "moderate", "low": "weak"}
 
 
 _AUDIO_MEDIA_TYPES = {
@@ -678,8 +663,7 @@ async def query_clip(
     )
     top_rows = ranked_rows[:QUERY_TRACK_TOP_K]
 
-    top_similarity = float(top_rows[0]["similarity"]) if top_rows else 0.0
-    similarity_gap = 0.0
+    similarity_gap: float | None = None
     if len(top_rows) >= 2:
         similarity_gap = float(top_rows[0]["similarity"]) - float(top_rows[1]["similarity"])
 
@@ -693,6 +677,21 @@ async def query_clip(
     else:
         confidences = np.array([], dtype=float)
 
+    labels = [
+        label_confidence(
+            float(item["similarity"]),
+            aligned_segments(item["alignments"]),
+            total_query_segments,
+            is_only_candidate=len(ranked_rows) == 1,
+        )
+        for item in top_rows
+    ]
+    # Only the top result can be called the same song.
+    strengths = [
+        "moderate" if idx > 0 and label == "high" else _STRENGTH_BY_LABEL[label]
+        for idx, label in enumerate(labels)
+    ]
+
     matches = [
         QueryMatch(
             track_id=str(item["track_id"]),
@@ -702,9 +701,7 @@ async def query_clip(
             coverage=float(item["coverage"]),
             hits=int(item["hits"]),
             segments=[SegmentMatch(**a) for a in item.get("alignments", [])],
-            match_strength=_match_strength(
-                float(item["similarity"]), idx, top_similarity, similarity_gap
-            ),
+            match_strength=strengths[idx],
         )
         for idx, item in enumerate(top_rows)
     ]
@@ -716,14 +713,6 @@ async def query_clip(
     else:
         confidence_gap = 0.0
 
-    # Use raw acoustic similarity gap (not softmax) for the overall label.
-    if top_similarity >= STRONG_MATCH_SIMILARITY and similarity_gap >= MIN_SIMILARITY_GAP:
-        confidence_label = "high"
-    elif top_similarity >= 0.90 and similarity_gap >= MIN_SIMILARITY_GAP / 2:
-        confidence_label = "medium"
-    else:
-        confidence_label = "low"
-
     QUERY_DIR.mkdir(parents=True, exist_ok=True)
     query_id = uuid4().hex
     ext = Path(safe_filename).suffix.lower()
@@ -734,9 +723,9 @@ async def query_clip(
         query_embedding=query_embedding,
         matches=matches,
         confidence_gap=confidence_gap,
-        confidence_label=confidence_label,
+        confidence_label=labels[0] if labels else "low",
         query_duration=float(query_duration),
-        similarity_gap=float(similarity_gap),
+        similarity_gap=similarity_gap,
     )
 
 
