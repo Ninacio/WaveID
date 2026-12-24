@@ -1,4 +1,4 @@
-import type { QueryMatch, QueryResponse } from "@/lib/api"
+import type { QueryMatch, QueryResponse, TrackPosition } from "@/lib/api"
 
 export interface Reason {
   title: string
@@ -45,6 +45,27 @@ function leadReason(lead: number | null): Reason {
   }
 }
 
+function changeReason({ rate, semitones }: TrackPosition): Reason {
+  const changes: string[] = []
+  const percent = Math.round(Math.abs(rate - 1) * 100)
+  if (percent >= 2) changes.push(`${percent}% ${rate > 1 ? "faster" : "slower"}`)
+  if (semitones !== 0) {
+    const steps = Math.abs(semitones)
+    changes.push(
+      `${steps} semitone${steps === 1 ? "" : "s"} ${semitones > 0 ? "higher" : "lower"}`
+    )
+  }
+  if (changes.length === 0) {
+    return { title: "Same speed and pitch", detail: "It plays just as it does in the track." }
+  }
+  return {
+    title: "It has been altered",
+    detail: `Your clip is ${changes.join(" and ")} than the track.`,
+  }
+}
+
+const asPercent = (fit: number) => `${Math.round(Math.max(0, fit) * 100)}%`
+
 /** Why the top match got its label, in plain words. */
 export function reasons(result: QueryResponse, top: QueryMatch): Reason[] {
   const total =
@@ -52,9 +73,38 @@ export function reasons(result: QueryResponse, top: QueryMatch): Reason[] {
       ? Math.round(top.hits / top.coverage)
       : Math.max(1, Math.round(result.query_duration - 1))
   const high = result.confidence_label === "high"
+  const moments = `${top.hits} of ${total} moment${total === 1 ? "" : "s"} line${total === 1 || top.hits === 1 ? "s" : ""} up`
+
+  if (top.position && top.fit !== null) {
+    return [
+      {
+        title: `The audio is a ${asPercent(top.fit)} fit`,
+        detail: "Other songs rarely get past 45%.",
+      },
+      {
+        title: moments,
+        detail:
+          top.hits === total
+            ? "The whole clip follows the track."
+            : "The rest may be covered by other sound.",
+      },
+      changeReason(top.position),
+    ]
+  }
+
+  const noFit: Reason[] =
+    top.fit === null
+      ? []
+      : [
+          {
+            title: "The audio doesn't fit",
+            detail: `Laid over the track, the best spot is a ${asPercent(top.fit)} fit. A real match is usually above 60%.`,
+          },
+        ]
   return [
+    ...noFit,
     {
-      title: `${top.hits} of ${total} moment${total === 1 ? "" : "s"} line${total === 1 || top.hits === 1 ? "s" : ""} up`,
+      title: moments,
       detail:
         high || top.coverage >= 0.7
           ? "They fall in the same order as in the song."
@@ -69,7 +119,7 @@ export function reasons(result: QueryResponse, top: QueryMatch): Reason[] {
         : "Different songs can score this high too.",
     },
     leadReason(result.similarity_gap),
-  ]
+  ].slice(0, 3)
 }
 
 export function formatTime(seconds: number): string {

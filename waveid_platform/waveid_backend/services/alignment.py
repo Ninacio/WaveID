@@ -18,7 +18,7 @@ from scipy.fft import irfft, next_fast_len, rfft
 from scipy.ndimage import uniform_filter1d
 from scipy.signal import stft
 
-from ..config import MAX_DURATION_SECONDS, MIN_ALIGNMENT_SCORE
+from ..config import MAX_DURATION_SECONDS
 from .audio_io import load_audio_from_bytes
 from .catalogue import reference_audio_path
 
@@ -43,6 +43,7 @@ class Alignment:
     semitones: int  # pitch change of the clip
     score: float  # correlation, at most 1
     repeats: list[float] = field(default_factory=list)  # other starts of the same audio
+    moments: list[float] = field(default_factory=list)  # fit of each clip segment
 
 
 def features(waveform: np.ndarray, sr: int) -> np.ndarray:
@@ -173,15 +174,53 @@ def _track_features(path: Path, modified: int, sr: int) -> np.ndarray:
     return features(waveform, sr)
 
 
-def locate(track_id: str, waveform: np.ndarray, sr: int) -> Alignment | None:
-    """Where a clip sits in a stored track, or None if it can't be placed reliably."""
+def _moment_fits(
+    clip: np.ndarray,
+    track: np.ndarray,
+    found: Alignment,
+    times: list[tuple[float, float]],
+    sr: int,
+) -> list[float]:
+    """How well each stretch of the clip fits the track at the place already found."""
+    fps = sr / _HOP
+    bands = len(track)
+    shift = found.semitones
+    moved = _stretch(clip, found.rate)[max(shift, 0) : bands + min(shift, 0)]
+    track = track[max(-shift, 0) : bands + min(-shift, 0)]
+    middle = clip.shape[1] / fps / 2
+    fits = []
+    for begin, end in times:
+        a, b = (int(round(t * found.rate * fps)) for t in (begin, end))
+        part = moved[:, a:b]
+        at = int(round((found.start + begin * found.rate) * fps))
+        # The speed is only known to about 0.25%, which adds up over a long clip.
+        slack = 2 + int(0.0025 * abs(begin - middle) * fps)
+        best = 0.0
+        for first in range(at - slack, at + slack + 1):
+            other = track[:, max(first, 0) : first + part.shape[1]]
+            if first < 0 or other.shape != part.shape:
+                continue
+            norm = np.sqrt((part**2).sum() * (other**2).sum()) + 1e-6
+            best = max(best, float((part * other).sum() / norm))
+        fits.append(best)
+    return fits
+
+
+def locate(
+    track_id: str, waveform: np.ndarray, sr: int, times: list[tuple[float, float]]
+) -> Alignment | None:
+    """Compare a clip, split at ``times``, with a stored track's audio. None if that
+    can't be done; check ``score`` to see whether the clip really fits."""
     path = reference_audio_path(track_id)
     if path is None:
         return None
     try:
         track = _track_features(path, path.stat().st_mtime_ns, sr)
-        found = align(features(waveform, sr), track, sr)
+        clip = features(waveform, sr)
+        found = align(clip, track, sr)
+        if found:
+            found.moments = _moment_fits(clip, track, found, times, sr)
+        return found
     except Exception:  # the match itself still stands without a time
         logger.exception("Could not align the clip with track %s", track_id)
         return None
-    return found if found and found.score >= MIN_ALIGNMENT_SCORE else None

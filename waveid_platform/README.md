@@ -175,7 +175,7 @@ curl -X POST "http://localhost:8000/query" \
 - `coverage`: Fraction of query segments that line up in time with this track.
 - `hits`: Number of query segments that line up in time with this track.
 - `confidence_gap`: Difference between top-1 and top-2 confidence.
-- `confidence_label`: `high`, `medium`, or `low`, based on how far the track leads every other track and how many segments line up in time.
+- `confidence_label`: `high`, `medium`, or `low`, based on how well the clip fits the matched track's own audio. If they cannot be compared, it falls back to how far the track leads every other track and how many segments line up in time.
 
 ---
 

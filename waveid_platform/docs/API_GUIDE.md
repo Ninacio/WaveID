@@ -163,7 +163,7 @@ All routes are defined in `waveid_backend/main.py`.
 }
 ```
 
-Each `QueryMatch` includes `similarity`, `coverage`, `match_strength` (`strong` | `moderate` | `weak`), and per-segment alignments. The top match also has `position`: where the clip starts in the track (`start`, in seconds), its speed relative to the track (`rate`), its pitch change (`semitones`), and `repeats`, other start times where the track plays the same audio. `position` is `null` when the clip can't be placed reliably.
+Each `QueryMatch` includes `similarity`, `coverage`, `match_strength` (`strong` | `moderate` | `weak`), and per-segment alignments. The top match also has `position`: where the clip starts in the track (`start`, in seconds), its speed relative to the track (`rate`), its pitch change (`semitones`), and `repeats`, other start times where the track plays the same audio. `position` is `null` when the clip can't be placed reliably. `fit` (at most 1) says how well the clip matches the track's own audio, and decides `confidence_label`: 0.60 or more is `high`, 0.47 or more is `medium`. If the audio can't be compared, `fit` is `null` and the label falls back to the embeddings.
 
 **`POST /ingest-track`** → `IngestResponse`
 
@@ -333,7 +333,7 @@ Example response shape:
       "filename": "example.mp3",
       "similarity": 0.987,
       "coverage": 1.0,
-      "match_strength": "weak",
+      "match_strength": "strong",
       "segments": [
         {
           "query_start": 0.0,
@@ -343,10 +343,11 @@ Example response shape:
           "score": 0.98
         }
       ],
+      "fit": 0.97,
       "position": { "start": 45.0, "rate": 1.0, "semitones": 0, "repeats": [112.9] }
     }
   ],
-  "confidence_label": "low",
+  "confidence_label": "high",
   "query_duration": 21.0,
   "similarity_gap": 0.002
 }

@@ -46,8 +46,10 @@ from .config import (
     MAX_DURATION_SECONDS,
     MAX_UPLOAD_MB,
     MODEL_VERSION,
+    MOMENT_FIT,
     MONO,
     NORMALIZE,
+    PLACED_FIT,
     QUERY_DIR,
     QUERY_TRACK_TOP_K,
     RATE_LIMIT_AUTH,
@@ -230,7 +232,10 @@ class QueryMatch(BaseModel):
     hits: int
     segments: list[SegmentMatch] = Field(default_factory=list)
     match_strength: str = "moderate"
-    # Exact placement of the clip; only for the top match, None if it can't be placed.
+    # How well the clip fits the track's own audio, at most 1; only for the top match,
+    # None if they could not be compared.
+    fit: float | None = None
+    # Exact placement of the clip; None unless the fit is good enough to trust.
     position: TrackPosition | None = None
 
 
@@ -610,11 +615,20 @@ async def query_clip(
     else:
         confidences = np.array([], dtype=float)
 
+    found = (
+        locate(str(top_rows[0]["track_id"]), waveform, sr, query_seg_times)
+        if top_rows
+        else None
+    )
     labels = [
         confidence_label(
-            item["similarity"], item["margin"], item["hits"], len(segment_embeddings)
+            item["similarity"],
+            item["margin"],
+            item["hits"],
+            len(segment_embeddings),
+            fit=found.score if found and idx == 0 else None,
         )
-        for item in top_rows
+        for idx, item in enumerate(top_rows)
     ]
     # Only the top result can be called the same song.
     strengths = [
@@ -645,7 +659,9 @@ async def query_clip(
         for idx, item in enumerate(top_rows)
     ]
 
-    if matches and (found := locate(matches[0].track_id, waveform, sr)):
+    if found:
+        matches[0].fit = found.score
+    if found and found.score >= PLACED_FIT:
         top = matches[0]
         top.position = TrackPosition(
             start=found.start,
@@ -653,10 +669,20 @@ async def query_clip(
             semitones=found.semitones,
             repeats=found.repeats,
         )
-        # The embeddings may have followed a similar section; use the exact one.
-        for segment in top.segments:
-            segment.ref_start = max(0.0, found.start + segment.query_start * found.rate)
-            segment.ref_end = max(0.0, found.start + segment.query_end * found.rate)
+        # The embeddings may have followed a similar section; use the exact place.
+        top.segments = [
+            SegmentMatch(
+                query_start=begin,
+                query_end=end,
+                ref_start=max(0.0, found.start + begin * found.rate),
+                ref_end=max(0.0, found.start + end * found.rate),
+                score=fit,
+            )
+            for (begin, end), fit in zip(query_seg_times, found.moments)
+            if fit >= MOMENT_FIT
+        ]
+        top.hits = len(top.segments)
+        top.coverage = top.hits / len(query_seg_times)
 
     if len(confidences) >= 2:
         confidence_gap = float(confidences[0] - confidences[1])

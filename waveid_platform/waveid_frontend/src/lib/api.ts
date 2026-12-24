@@ -94,6 +94,8 @@ export interface QueryMatch {
   hits: number
   segments: SegmentMatch[]
   match_strength: "strong" | "moderate" | "weak"
+  /** How well the clip fits the track's own audio, at most 1; only for the top match */
+  fit: number | null
   /** Only for the top match; null if the clip can't be placed exactly */
   position: TrackPosition | null
 }
