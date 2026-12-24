@@ -60,8 +60,8 @@ const FEATURES = [
   {
     icon: Crosshair,
     title: "Segment alignment",
-    body: "Matches pin to exact timestamps in the reference track, so you can see precisely where a clip came from.",
-    metric: "2s resolution",
+    body: "See which moments of your clip line up with the reference track, then play the two together to hear it for yourself.",
+    metric: "2s segments",
   },
   {
     icon: Timer,
@@ -75,7 +75,7 @@ const STATS = [
   { to: 8, suffix: "+", label: "transforms survived" },
   { to: 3, prefix: "<", suffix: "s", label: "query latency" },
   { to: 128, suffix: "-d", label: "fingerprint vector" },
-  { to: 2, suffix: "s", label: "segment resolution" },
+  { to: 2, suffix: "s", label: "segment length" },
 ] as const
 
 function HeroBackdrop() {
@@ -164,7 +164,7 @@ export function LandingPage() {
             className="mb-10 max-w-2xl text-lg leading-relaxed text-[var(--sl-text-dim)] md:text-xl"
           >
             WaveID fingerprints reference tracks and pins short-form clips back
-            to them - with timestamps, similarity scores, and confidence
+            to them - with side-by-side playback, similarity scores, and confidence
             verdicts. Even when the audio has been pitch-shifted, stretched, or
             buried in a mix.
           </motion.p>
