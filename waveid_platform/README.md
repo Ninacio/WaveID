@@ -338,6 +338,16 @@ Run a multi-reference sweep:
 python -m scripts.run_evaluation_sweep --references-dir "path/to/genre_folder" --limit-references 3 --max-seconds 5 --max-query-segments 1 --limit-queries 3 --top-k 3 --fresh-index
 ```
 
+## Pex Open Benchmark
+
+Compare WaveID with other systems on [Pex's open benchmark](https://github.com/Pexeso/audio-fingerprinting-benchmark-toolkit). Download one of its data files (the small ones are about 700 MB), unzip it under `datasets/`, then:
+
+```bash
+python -m scripts.pexeso_benchmark --data "../datasets/pexafb/pexafb_hard_small" --output-dir "../datasets/pexafb/results/hard"
+```
+
+This takes about 10 minutes. It prints how often the right song is found, and writes `matches_*.csv` files for the toolkit's own `evaluate_matches.py`. The app's catalogue is not used or changed.
+
 ## Dissertation Documentation Notes (Short)
 
 Use these notes directly in Chapter 5 to keep reporting consistent and concise:
