@@ -18,6 +18,7 @@ from difflib import SequenceMatcher
 logger = logging.getLogger(__name__)
 
 USER_AGENT = "WaveID/0.2 (https://github.com/WaveID)"
+MAX_ATTEMPTS = 5
 _last_request_at = 0.0
 
 # How alike two names must be, from 0 to 1, to count as the same.
@@ -127,15 +128,22 @@ def fetch_recording_details(recording_id: str) -> RecordingDetails | None:
 
 def _get_json(url: str) -> dict:
     global _last_request_at
-    # MusicBrainz asks for max 1 request per second.
-    elapsed = time.time() - _last_request_at
-    if elapsed < 1.05:
-        time.sleep(1.05 - elapsed)
-
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-    with urllib.request.urlopen(request, timeout=20) as response:
+    attempt = 1
+    while True:
+        # MusicBrainz asks for max 1 request per second.
+        elapsed = time.time() - _last_request_at
+        if elapsed < 1.05:
+            time.sleep(1.05 - elapsed)
         _last_request_at = time.time()
-        return json.loads(response.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            # 503 means it is busy, often because of other people's requests.
+            if exc.code != 503 or attempt == MAX_ATTEMPTS:
+                raise
+            attempt += 1
 
 
 def _format_artist_credit(credits: list[dict]) -> str:
