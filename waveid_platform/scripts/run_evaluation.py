@@ -25,12 +25,14 @@ from waveid_backend.config import (
     MODEL_VERSION,
     MONO,
     NORMALIZE,
+    PEAK_NOMINEES,
     PLACED_FIT,
     QUERY_TRACK_TOP_K,
     SAMPLE_RATE,
     SEGMENT_SECONDS,
 )
 from waveid_backend.services import catalogue
+from waveid_backend.services import landmarks
 from waveid_backend.services.alignment import check_against_audio
 from waveid_backend.services.audio_io import load_audio_from_bytes
 from waveid_backend.services.catalogue import add_segments, add_track
@@ -66,6 +68,7 @@ def ingest_reference(path: Path, model_version: str | None = None) -> str:
         for segment, embedding_id in zip(segments, embedding_ids)
     ]
     add_segments(track_id, segment_records)
+    landmarks.add_track(track_id, waveform, sr)
 
     catalogue.REFERENCE_DIR.mkdir(parents=True, exist_ok=True)
     reference_path = catalogue.REFERENCE_DIR / f"{track_id}{path.suffix.lower()}"
@@ -140,13 +143,15 @@ def query_track(
     times = [(s.start_time, s.end_time) for s in query_segments] or [
         (0.0, waveform.size / sr)
     ]
+    nominated = landmarks.nominate(waveform, sr, PEAK_NOMINEES)
     rows = match_catalogue(
         segment_embeddings,
         top_k=max(top_k, AUDIO_CHECK_TOP_K),
         always_keep=AUDIO_CHECK_TOP_K,
+        include=nominated,
     )
     heard = waveform[: int(round(times[-1][1] * sr))]
-    checked, found = check_against_audio(rows, heard, sr, times)
+    checked, found = check_against_audio(rows, heard, sr, times, nominated)
 
     def shown(matches: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return [m for i, m in enumerate(matches) if i == 0 or m["is_near"]][:top_k]

@@ -34,11 +34,12 @@ from waveid_backend.config import (
     CONFIDENT_FIT,
     HOP_SECONDS,
     MIN_TRACK_SCORE,
+    PEAK_NOMINEES,
     PLACED_FIT,
     SAMPLE_RATE,
     SEGMENT_SECONDS,
 )
-from waveid_backend.services import alignment
+from waveid_backend.services import alignment, landmarks
 from waveid_backend.services.audio_io import load_audio_from_bytes
 from waveid_backend.services.embedding import extract_embedding
 from waveid_backend.services.ranking import rank_tracks
@@ -75,6 +76,8 @@ def _setup(prepared: Path | None) -> None:
         return
     with np.load(prepared / "embeddings.npz") as stored:
         _references.update({key: stored[key] for key in stored.files})
+    with np.load(prepared / "landmarks.npz") as stored:
+        landmarks.use({key: stored[key] for key in stored.files})
     songs = {key: prepared / f"{key}.npy" for key in _references}
     alignment.reference_audio_path = songs.__getitem__
     alignment._track_features = lru_cache(None)(
@@ -82,12 +85,13 @@ def _setup(prepared: Path | None) -> None:
     )
 
 
-def _prepare_reference(job: tuple[Path, Path]) -> tuple[str, np.ndarray, float]:
+def _prepare_reference(job: tuple[Path, Path]) -> tuple[str, np.ndarray, float, np.ndarray]:
     path, prepared = job
     # No length limit: some songs are longer than the 10 minutes the app accepts.
     waveform = _load(path)
     np.save(prepared / f"{path.stem}.npy", alignment.features(waveform, SAMPLE_RATE))
-    return path.stem, _embed(waveform)[0], len(waveform) / SAMPLE_RATE
+    seconds = len(waveform) / SAMPLE_RATE
+    return path.stem, _embed(waveform)[0], seconds, landmarks.fingerprint(waveform, SAMPLE_RATE)
 
 
 def _identify(waveform: np.ndarray) -> dict:
@@ -95,10 +99,13 @@ def _identify(waveform: np.ndarray) -> dict:
     vectors, times = _embed(waveform)
     ranked = [t for t in rank_tracks(vectors, _references) if t.similarity >= MIN_TRACK_SCORE]
     ids = [t.track_id for t in ranked[:AUDIO_CHECK_TOP_K]]
+    top_five = ids
+    nominated = landmarks.best(waveform, SAMPLE_RATE, PEAK_NOMINEES)
+    ids = alignment.candidates(ids, nominated)
     if not ids:
-        return {"ranked": [], "id": None, "fit": 0.0}
+        return {"ranked": [], "shortlist": [], "id": None, "fit": 0.0}
     winner, found = alignment.locate_best(ids, waveform, SAMPLE_RATE, times)
-    result = {"ranked": ids, "id": ids[winner], "fit": found.score if found else 0.0}
+    result = {"ranked": top_five, "shortlist": ids, "id": ids[winner], "fit": found.score if found else 0.0}
     if found:
         result |= {"start": found.start, "rate": found.rate, "semitones": found.semitones}
     return result
@@ -219,8 +226,9 @@ def main() -> int:
         prepared = Path(folder)
         with ProcessPoolExecutor(args.workers, initializer=_setup, initargs=(None,)) as pool:
             songs = list(pool.map(_prepare_reference, [(p, prepared) for p in references]))
-        lengths = {key: seconds for key, _, seconds in songs}
-        np.savez(prepared / "embeddings.npz", **{key: vectors for key, vectors, _ in songs})
+        lengths = {key: seconds for key, _, seconds, _ in songs}
+        np.savez(prepared / "embeddings.npz", **{key: vectors for key, vectors, _, _ in songs})
+        np.savez(prepared / "landmarks.npz", **{key: pairs for key, _, _, pairs in songs})
         print(f"{len(references)} songs ready in {time.perf_counter() - began:.0f} s", flush=True)
 
         jobs = [(q, pieces[q.stem]) for q in queries]
@@ -247,6 +255,7 @@ def main() -> int:
                     **piece,
                     "ranked_first": int(answer["ranked"][:1] == [right]),
                     "in_top_five": int(right in answer["ranked"]),
+                    "in_shortlist": int(right in answer["shortlist"]),
                     "checked_first": int(answer["id"] == right),
                     "answer": answer["id"],
                     "audio_fit": round(answer["fit"], 4),
@@ -264,6 +273,7 @@ def main() -> int:
     for key, text in (
         ("ranked_first", "Right song first, fingerprints only"),
         ("in_top_five", "Right song in the top five"),
+        ("in_shortlist", "Right song compared with the audio"),
         ("checked_first", "Right song first, with audio check"),
     ):
         hits = sum(row[key] for row in rows)

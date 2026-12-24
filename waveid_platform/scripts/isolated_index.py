@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from waveid_backend.services import catalogue, search
+from waveid_backend.services import catalogue, landmarks, search
 
 
 @contextmanager
@@ -18,6 +18,7 @@ def isolated_index() -> Iterator[None]:
         for module, names in (
             (catalogue, ("INDEX_DIR", "REFERENCE_DIR", "_CATALOGUE_PATH")),
             (search, ("INDEX_DIR", "_EMBEDDINGS_PATH", "_IDS_PATH")),
+            (landmarks, ("_PATH",)),
         )
     }
     with tempfile.TemporaryDirectory(prefix="waveid_eval_") as folder:
@@ -27,8 +28,10 @@ def isolated_index() -> Iterator[None]:
         catalogue._CATALOGUE_PATH = root / "catalogue.json"
         search._EMBEDDINGS_PATH = root / "embeddings.npy"
         search._IDS_PATH = root / "embedding_ids.json"
+        landmarks._PATH = root / "landmarks.npz"
         catalogue.reset_state()
         search.reset_state()
+        landmarks.reset_state()
         try:
             yield
         finally:

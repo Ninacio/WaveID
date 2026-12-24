@@ -125,11 +125,15 @@ def rank_tracks(query: np.ndarray, references: Mapping[str, np.ndarray]) -> list
 
 
 def match_catalogue(
-    query_embeddings: Sequence[Sequence[float]], top_k: int, always_keep: int = 1
+    query_embeddings: Sequence[Sequence[float]],
+    top_k: int,
+    always_keep: int = 1,
+    include: Sequence[str] = (),
 ) -> list[dict[str, object]]:
     """Rank the stored catalogue. ``segments`` pairs each lined-up query segment
     index with its reference segment. Tracks that are close to no part of the clip
-    are left out, except for the ``always_keep`` best."""
+    are left out, except for the ``always_keep`` best. Tracks in ``include`` are listed
+    wherever they rank."""
     tracks = segments_by_track()
     vectors = get_embeddings(
         [str(s.get("embedding_id", "")) for segs in tracks.values() for s in segs]
@@ -148,8 +152,10 @@ def match_catalogue(
     kept = [
         track
         for position, track in enumerate(ranked)
-        if track.similarity >= MIN_TRACK_SCORE and (position < always_keep or track.is_near)
+        if track.track_id in include
+        or (track.similarity >= MIN_TRACK_SCORE and (position < always_keep or track.is_near))
     ]
+    kept = [t for i, t in enumerate(kept) if i < top_k or t.track_id in include]
     return [
         {
             "track_id": track.track_id,
@@ -165,5 +171,5 @@ def match_catalogue(
                 for i in np.flatnonzero(track.agrees)
             ],
         }
-        for track in kept[:top_k]
+        for track in kept
     ]

@@ -388,7 +388,7 @@ Each clip is scored twice, so one run gives both accuracies:
 | Columns | Meaning |
 | --- | --- |
 | `hit_top1`, `hit_topk`, `rank` | Fingerprint ranking alone |
-| `checked_top1`, `checked_topk`, `checked_rank`, `checked_filename` | After the top five tracks are compared with the clip's audio, as the app does |
+| `checked_top1`, `checked_topk`, `checked_rank`, `checked_filename` | After the shortlist (the top five, plus up to three tracks that share the most spectral peaks with the clip) is compared with the clip's audio, as the app does |
 | `audio_fit`, `confidence_label`, `matched_start` | How well the clip fits the top track, the label the app would show, and where the clip starts in that track (seconds) |
 
 `--max-query-segments` limits how much of each clip both steps use. Use `0` for the whole clip, which is what the app does.

@@ -84,6 +84,9 @@ CONFIDENT_FIT = float(os.getenv("WAVEID_CONFIDENT_FIT", "0.55"))
 # How many of the best-ranked tracks to compare with the clip. On 155 songs, 5 put
 # the right one first for 84% of altered clips, against 74% for 1 and 90% for 10.
 AUDIO_CHECK_TOP_K = int(os.getenv("WAVEID_AUDIO_CHECK_TOP_K", "5"))
+# How many more to compare that share the most spectral peaks with the clip
+# (see services/landmarks.py).
+PEAK_NOMINEES = int(os.getenv("WAVEID_PEAK_NOMINEES", "3"))
 # Fit a single two-second moment needs to count as lined up.
 MOMENT_FIT = float(os.getenv("WAVEID_MOMENT_FIT", "0.4"))
 

@@ -50,6 +50,7 @@ from .config import (
     MOMENT_FIT,
     MONO,
     NORMALIZE,
+    PEAK_NOMINEES,
     PLACED_FIT,
     QUERY_DIR,
     QUERY_TRACK_TOP_K,
@@ -65,6 +66,7 @@ from .middleware.frontend import FrontendMiddleware
 from .middleware.security_headers import SecurityHeadersMiddleware
 from .security.auth import verify_api_key_value
 from .security.validation import read_bounded_upload, validate_track_id, validate_upload
+from .services import landmarks
 from .services.alignment import check_against_audio
 from .services.audio_io import load_audio_from_bytes
 from .services.catalogue import (
@@ -152,12 +154,13 @@ async def _startup() -> None:
 
     from .config import INDEX_DIR
 
-    for filename in ("catalogue.json", "embeddings.npy", "embedding_ids.json"):
+    for filename in ("catalogue.json", "embeddings.npy", "embedding_ids.json", "landmarks.npz"):
         f = INDEX_DIR / filename
         if f.exists():
             f.unlink()
     reset_catalogue(persist=False)
     reset_search(persist=False)
+    landmarks.reset_state()
 
 
 _ASSETS_DIR = _STATIC_DIR / "assets"
@@ -504,6 +507,7 @@ async def ingest_track(
         for segment, embedding_id in zip(segments, embedding_ids)
     ]
     add_segments(track_id, segment_records)
+    landmarks.add_track(track_id, waveform, sr)
 
     REFERENCE_DIR.mkdir(parents=True, exist_ok=True)
     ext = Path(safe_filename).suffix.lower()
@@ -610,13 +614,16 @@ async def query_clip(
     query_embedding = np.mean(np.array(segment_embeddings, dtype=float), axis=0).tolist()
     query_duration = query_seg_times[-1][1] if query_seg_times else 0.0
 
+    # Noise and filtering throw the embeddings off, so spectral peaks nominate tracks too.
+    nominated = landmarks.nominate(waveform, sr, PEAK_NOMINEES)
     top_rows = match_catalogue(
         segment_embeddings,
         top_k=max(QUERY_TRACK_TOP_K, AUDIO_CHECK_TOP_K),
         always_keep=AUDIO_CHECK_TOP_K,
+        include=nominated,
     )
     # The embeddings sometimes rank a similar song first; the audio settles it.
-    top_rows, found = check_against_audio(top_rows, waveform, sr, query_seg_times)
+    top_rows, found = check_against_audio(top_rows, waveform, sr, query_seg_times, nominated)
     top_rows = [
         item for idx, item in enumerate(top_rows) if idx == 0 or item["is_near"]
     ][:QUERY_TRACK_TOP_K]
@@ -785,6 +792,7 @@ async def delete_catalogue_track(
 
     embedding_ids = [str(e) for e in summary.get("embedding_ids", [])]
     removed = remove_embeddings(embedding_ids)
+    landmarks.remove_track(safe_id)
 
     if REFERENCE_DIR.exists():
         for ref in REFERENCE_DIR.glob(f"{safe_id}.*"):
@@ -807,6 +815,7 @@ async def reset_catalogue_endpoint(
     """Wipe all ingested tracks and embeddings. Requires a valid API key."""
     reset_catalogue(persist=True)
     reset_search(persist=True)
+    landmarks.reset_state(persist=True)
     for folder in (REFERENCE_DIR, QUERY_DIR):
         if folder.exists():
             for f in folder.iterdir():

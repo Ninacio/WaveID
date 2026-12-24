@@ -6,72 +6,46 @@ Paths are relative to `waveid_platform/` unless they start with `datasets/`.
 ## How matching works now
 
 1. `services/ranking.py` ranks tracks by their embeddings.
-2. `services/alignment.py` compares the top five with the clip's real audio
-   (`check_against_audio`). How well the clip fits decides the winner, the start time and
-   the confidence label. A fit of 0.55 or more is "high" and 0.45 or more is "medium".
+2. `services/landmarks.py` nominates three more by the spectral peaks they share with the
+   clip. It is saved in `data/index/landmarks.npz`, and builds what is missing from
+   `data/reference/` on the next query.
+3. `services/alignment.py` compares the top five and the nominees with the clip's real
+   audio (`check_against_audio`). How well the clip fits decides the winner, the start
+   time and the confidence label. A fit of 0.55 or more is "high" and 0.45 or more is
+   "medium".
 
 The API and the evaluation scripts share this code.
 
 ## Results on Pex's open benchmark
 
-Version 1, small sets, 100 altered pieces per level, nothing tuned on them.
+Version 1, small sets, 100 altered pieces per level. Nothing was tuned on them.
 
-| Level | Right song, fingerprints only | In the top five | With audio check |
-| --- | ---: | ---: | ---: |
-| Easy | 69% | 77% | 76% |
-| Medium | 60% | 69% | 68% |
-| Hard | 36% | 47% | 46% |
+| Level | Right song compared with the audio | Right song named | Before the peaks | Found by scanning |
+| --- | ---: | ---: | ---: | ---: |
+| Easy | 100% (was 77%) | 99% | 76% | 99% (was 85%) |
+| Medium | 100% (was 69%) | 96% | 68% | 96% (was 77%) |
+| Hard | 94% (was 47%) | 79% | 46% | 81% (was 54%) |
 
-- "High" confidence was right for 177 of 178 pieces.
-- **107 of the 110 misses never reached the top five**, so the audio check never saw them.
-  Given the right song, it was confident and in the right place on 75 of those 107. That
-  suggests a ceiling of about 98% / 92% / 75% for a perfect shortlist.
-- Noise is the main cause: 85% right without added noise, 42% with it.
-- Scanning along the whole query (`matches_scan_high.csv`) found 85% / 77% / 54% of the
-  songs and named no wrong ones.
+- "High" confidence was right for 251 of 252 pieces.
+- Scanning along the whole query (`matches_scan_high.csv`) named no wrong songs.
+- On hard, most of the remaining misses now happen in the audio check, not the shortlist.
 - The toolkit's F-score weights precision nine times as much as recall. Check which
   formula a paper used before comparing scores with it.
 
-## 1. Shortlist fix (started, no app code written yet)
+## 1. Shortlist fix (done, final score still to take)
 
-**Goal:** get the right song into the set the audio check compares, even in noise,
-without making queries slow.
+On `datasets/shortlist_dev` (599 songs, 598 altered clips) the right song was named for
+97% of clips, up from 62%. With each clip's own song removed, no clip got more than
+"low". Rebuild the set with `python -m scripts.shortlist_devset`.
 
-**Plan:** add a second way to nominate songs, and check its best few together with the
-embeddings' top five.
+- Cross-genre check: 100% (850 of 850) with the audio check, up from 90.1%.
+- Query time on a five-song catalogue: 0.25-0.40 s, against 0.16-0.21 s without the
+  peaks. On 599 songs the peak search took about 0.14 s on a 28-thread machine (0.9 s
+  on one thread).
 
-- Find the loudest peaks in a log-frequency spectrogram, pair each with a few that follow,
-  and store (first pitch, pitch difference, time gap) with the song and time.
-- Try the query at a range of speeds and pitches by changing the pairs' numbers instead of
-  processing the audio again. Cover at least what the audio check covers: speed 0.80-1.25,
-  pitch +/-6 semitones.
-- Score a song by how many pairs agree on one place in it.
-- Simpler option to compare against: a longer embedding shortlist. Measure how it scales,
-  because each extra audio comparison costs time.
+Left to do:
 
-**Develop on** `datasets/shortlist_dev`, not on Pex's sets. It holds 599 songs and 598
-altered clips, with none of the benchmark's songs. Rebuild it in about a minute with
-`python -m scripts.shortlist_devset`. Measure how often the right song is in the
-shortlist, by kind of change, for the embeddings alone, the new method alone, and both.
-
-**To put it in the app:**
-
-- New service next to `ranking.py`, saved with the index in `data/index/`.
-- Update it on ingest, delete and reset, and build it from `data/reference/` for tracks
-  that were added before it existed.
-- Feed it into `check_against_audio`. `scripts/run_evaluation.py`,
-  `scripts/query_smoke_test.py` and `scripts/pexeso_benchmark.py` must use it too.
-  `scripts/isolated_index.py` must redirect its files, or evaluations would write to the
-  app's real index.
-
-**Done when:**
-
-- [ ] The benchmark improves on all three levels, and "high" is still almost never wrong.
-- [ ] Clips of songs that are not in the catalogue still get "low".
-- [ ] `scripts/cross_genre_eval.py --tracks-per-genre 5 --max-query-segments 0` is no worse
-      than 90.1% with the audio check.
-- [ ] Query time is measured (0.3-0.7 s on a five-song catalogue today).
-- [ ] The final score comes from the benchmark's version 2 sets, which are not downloaded
+- [ ] Take the final score from the benchmark's version 2 sets, which are not downloaded
       yet and should not be used for tuning.
 
 ## 2. Retrain with more noise
@@ -90,7 +64,8 @@ show a list of songs with times on the results page.
 ## 4. Later
 
 - Speed changes beyond 0.80-1.25 (2 of 8 such pieces found).
-- Catalogues of thousands of songs: every fingerprint is compared today.
+- Catalogues of thousands of songs: every fingerprint is compared today, and
+  `landmarks.npz` is rewritten whole on each upload (14 MB for 599 short songs).
 - Songs longer than 10 minutes are rejected (`MAX_DURATION_SECONDS`).
 
 ## Running the benchmark
@@ -101,7 +76,8 @@ python -m scripts.pexeso_benchmark --data "../datasets/pexafb/hard_small/pexafb_
 ```
 
 About 10 minutes per level. Results so far are in `datasets/pexafb/results/`: `pieces.csv`
-has one row per altered piece. The `datasets/` folder is not in git, so a fresh copy of
+has one row per altered piece. The `_peaks` folders
+are the current results. The `datasets/` folder is not in git, so a fresh copy of
 this repository has to download the data again (see `waveid_platform/README.md`).
 
 ## Take care

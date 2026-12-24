@@ -268,17 +268,27 @@ def locate_best(
     return (best, found[best]) if fits[best] >= PLACED_FIT else (0, first)
 
 
+def candidates(ranked: Sequence[str], nominated: Sequence[str]) -> list[str]:
+    """Which tracks to compare with the audio, in order of preference: the embeddings'
+    first, the peaks' nominees, then the rest of the embeddings' best."""
+    order = [*ranked[:1], *nominated, *ranked[1:AUDIO_CHECK_TOP_K]]
+    return list(dict.fromkeys(order))
+
+
 def check_against_audio(
     rows: list[dict[str, object]],
     waveform: np.ndarray,
     sr: int,
     times: list[tuple[float, float]],
+    nominated: Sequence[str] = (),
 ) -> tuple[list[dict[str, object]], Alignment | None]:
     """Settle the embedding ranking with the audio: move the track that really fits to
-    the front of ``rows`` (from ``match_catalogue``) and return how the clip fits it."""
-    winner, found = locate_best(
-        [str(row["track_id"]) for row in rows[:AUDIO_CHECK_TOP_K]], waveform, sr, times
-    )
+    the front of ``rows`` (from ``match_catalogue``) and return how the clip fits it.
+    ``nominated`` tracks (from ``landmarks``) are compared as well."""
+    ids = [str(row["track_id"]) for row in rows]
+    shortlist = candidates(ids, nominated)
+    winner, found = locate_best(shortlist, waveform, sr, times)
+    winner = ids.index(shortlist[winner]) if shortlist else 0
     if winner == 0:
         return rows, found
     # Keep the scores in line with the new order.

@@ -3,6 +3,7 @@ uvicorn
 numpy
 python-multipart
 librosa
+numba
 soundfile
 pydub
 torch>=2.0
