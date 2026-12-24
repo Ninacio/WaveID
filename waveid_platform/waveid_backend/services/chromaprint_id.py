@@ -61,6 +61,8 @@ def lookup_audio_file(path: Path, max_length: int = 120) -> AcoustIdLookupResult
             error=f"pyacoustid is not installed: {exc}",
         )
 
+    # pyacoustid's default address is plain HTTP, which would expose the key.
+    acoustid.set_base_url("https://api.acoustid.org/v2/")
     try:
         duration, fingerprint = acoustid.fingerprint_file(
             str(path), maxlength=max_length, force_fpcalc=True

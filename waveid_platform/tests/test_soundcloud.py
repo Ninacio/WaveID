@@ -35,6 +35,8 @@ def web(monkeypatch):
             reply = replies["search"]
         else:
             reply = replies["details"]
+        if isinstance(reply, list):  # One reply per request.
+            reply = reply.pop(0)
         if isinstance(reply, Exception):
             raise reply
         return io.BytesIO(json.dumps(reply).encode())
@@ -102,6 +104,13 @@ def test_remix_note_is_kept():
 def test_links_that_are_not_tracks_are_refused(web, link):
     assert _identify(link).status_code == 400
     assert web["asked"] == []
+
+
+def test_busy_musicbrainz_is_retried(web):
+    web["oembed"] = {"title": "Flickermood by Forss", "author_name": "Forss"}
+    busy = urllib.error.HTTPError(LINK, 503, "Busy", {}, None)
+    web["search"] = [busy, {"recordings": [_recording("right", "Flickermood", "Forss")]}]
+    assert _identify().json()["identified"] is True
 
 
 def test_missing_track_and_outage(web):
