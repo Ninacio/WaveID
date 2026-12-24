@@ -5,8 +5,9 @@ WaveID configuration
 Centralises project paths and tunable parameters so that
 code does not rely on hardcoded file locations.
 
-Sensitive values (API keys, secrets) are loaded from environment
-variables only. See `.env.example` for required variables.
+Settings, including sensitive values (API keys, secrets), come from
+environment variables or from `waveid_platform/.env`. Real environment
+variables win over the file. See `.env.example` for the variables.
 """
 
 from __future__ import annotations
@@ -14,8 +15,14 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 # Project root (waveid_platform)
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+# Must run before any os.getenv below. It fills os.environ, so libraries that read
+# their own variables (pyacoustid reads FPCALC) see the file's values too.
+load_dotenv(PROJECT_ROOT / ".env")
 
 # Data directories
 DATA_DIR = PROJECT_ROOT / "data"

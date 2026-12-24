@@ -1,7 +1,7 @@
 """
 API-key authentication for protected routes.
 
-Keys are loaded from the WAVEID_API_KEY environment variable only.
+The key is WAVEID_API_KEY, from the environment or waveid_platform/.env.
 Never hardcode credentials in source code.
 """
 

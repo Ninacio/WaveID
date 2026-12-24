@@ -444,7 +444,12 @@ async def ingest_track(
     tags: str | None = Form(default=None),
 ) -> IngestResponse:
     """Ingest a reference track into the catalogue."""
-    if REQUIRE_API_KEY and API_KEY_CONFIGURED:
+    if REQUIRE_API_KEY:
+        if not API_KEY_CONFIGURED:
+            raise HTTPException(
+                status_code=503,
+                detail="Authentication is not configured on this server.",
+            )
         from .security.auth import _extract_api_key
 
         provided = _extract_api_key(
