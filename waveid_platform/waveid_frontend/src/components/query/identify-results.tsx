@@ -24,7 +24,15 @@ function linkLabel(type: string): string {
   return LINK_LABELS[type] ?? type.replace(/_/g, " ")
 }
 
-function CandidateCard({ candidate, rank }: { candidate: IdentifyCandidate; rank: number }) {
+function CandidateCard({
+  candidate,
+  rank,
+  byName,
+}: {
+  candidate: IdentifyCandidate
+  rank: number
+  byName: boolean
+}) {
   const pct = Math.round(candidate.score * 100)
   return (
     <Card className="border-border/80">
@@ -39,7 +47,7 @@ function CandidateCard({ candidate, rank }: { candidate: IdentifyCandidate; rank
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-          <span>{pct}% match</span>
+          <span>{byName ? "Same title and artist" : `${pct}% match`}</span>
           {candidate.release && <span>· {candidate.release}</span>}
           {candidate.isrc && <span>· ISRC {candidate.isrc}</span>}
         </div>
@@ -94,7 +102,12 @@ export function IdentifyResults({ result }: { result: IdentifyResponse }) {
             Global matches
           </div>
           {result.candidates.map((c, i) => (
-            <CandidateCard key={`${c.recording_id ?? c.title}-${i}`} candidate={c} rank={i} />
+            <CandidateCard
+              key={`${c.recording_id ?? c.title}-${i}`}
+              candidate={c}
+              rank={i}
+              byName={result.source_type === "soundcloud_url"}
+            />
           ))}
         </div>
       ) : null}
