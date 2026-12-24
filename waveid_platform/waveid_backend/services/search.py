@@ -12,8 +12,8 @@ similar embeddings.
 
 The search state is stored in the module-level lists ``_embeddings``
 and ``_identifiers``. Each embedding corresponds to a track or
-segment identifier. In this simplified version we assign
-incrementing identifiers to each added embedding. When query_similar
+segment identifier. Each added embedding gets a random identifier that
+is never used again, even after it is removed. When query_similar
 is called, cosine similarity scores are computed against all stored
 embeddings and the top_k results are returned.
 """
@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Dict, List
+from uuid import uuid4
 
 import numpy as np
 
@@ -92,18 +93,19 @@ def add_reference_embeddings(
     if embedding_ids is not None and len(embedding_ids) != len(embeddings):
         raise ValueError("embedding_ids must match embeddings length.")
 
-    stored_ids: List[str] = []
+    new_ids: List[str] = []
     for idx, emb in enumerate(embeddings):
         vector = np.array(emb, dtype=float)
         _embeddings.append(vector)
         if embedding_ids is None:
-            embedding_id = f"emb_{len(_identifiers) + 1}"
+            # Not a count: that repeats after a deletion, so two tracks would share it.
+            embedding_id = f"emb_{uuid4().hex}"
         else:
             embedding_id = embedding_ids[idx]
         _identifiers.append(embedding_id)
-        stored_ids.append(embedding_id)
+        new_ids.append(embedding_id)
     _save_state()
-    return stored_ids
+    return new_ids
 
 
 def remove_embeddings(embedding_ids: List[str]) -> int:
@@ -131,6 +133,12 @@ def remove_embeddings(embedding_ids: List[str]) -> int:
     _identifiers = kept_identifiers
     _save_state()
     return removed
+
+
+def stored_ids() -> List[str]:
+    """The identifier of every stored embedding, repeats included."""
+    _load_state()
+    return [ident for _, ident in zip(_embeddings, _identifiers)]
 
 
 def get_embeddings(embedding_ids: List[str]) -> Dict[str, np.ndarray]:
