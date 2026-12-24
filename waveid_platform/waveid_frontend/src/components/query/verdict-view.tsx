@@ -3,7 +3,7 @@ import { Copy, Globe } from "lucide-react"
 import { Link } from "react-router-dom"
 
 import type { QueryResponse } from "@/lib/api"
-import { headline, reasons } from "@/lib/verdict"
+import { headline, reasons, startTimes } from "@/lib/verdict"
 import { ComparePlayer } from "@/components/query/compare-player"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -35,6 +35,12 @@ export function VerdictView({
 
   const [top, ...others] = result.matches
   const level = LEVEL[result.confidence_label] ?? LEVEL.low
+  const times = top ? startTimes(top) : []
+  const where = times.length > 0 && (
+    <span className="font-medium text-foreground">
+      {new Intl.ListFormat("en").format(times)}
+    </span>
+  )
   const track = top && (
     <Link
       to={`/catalogue/${top.track_id}`}
@@ -84,9 +90,17 @@ export function VerdictView({
           {!top ? (
             "Nothing in your catalogue resembles this clip. Add the original track to the catalogue, or search global databases."
           ) : result.confidence_label === "high" ? (
-            <>Your clip matches {track}.</>
+            <>
+              Your clip matches {track}
+              {where && (times.length > 1 ? ", which plays this part at " : ", starting at ")}
+              {where}.
+            </>
           ) : result.confidence_label === "medium" ? (
-            <>{track} is the closest track. Listen to both before you decide.</>
+            <>
+              The closest track is {track}.{where && " Your clip fits best at "}
+              {where}
+              {where && "."} Listen to both before you decide.
+            </>
           ) : (
             <>The closest track is {track}, but there isn&apos;t enough to say it&apos;s the same song.</>
           )}

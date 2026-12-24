@@ -9,16 +9,11 @@ import {
   type Lane,
   type PlayTarget,
 } from "@/lib/compare-audio"
-import { trackOffset } from "@/lib/verdict"
+import { formatTime, trackOffset } from "@/lib/verdict"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
 type Span = [start: number, end: number]
-
-function formatTime(seconds: number): string {
-  const whole = Math.max(0, Math.round(seconds))
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`
-}
 
 function LaneRow({
   name,
@@ -107,6 +102,8 @@ export function ComparePlayer({
 }) {
   const offset = trackOffset(match)
   const start = offset ?? 0
+  // Track seconds per clip second, so an altered clip and the track stay in step.
+  const rate = match.position?.rate ?? 1
   const [clip, setClip] = useState<Lane | null>(null)
   const [reference, setReference] = useState<Lane | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -140,7 +137,7 @@ export function ComparePlayer({
         const stretch = await loadStretch(
           getTrackAudioUrl(match.track_id),
           start,
-          loaded.buffer.duration,
+          loaded.buffer.duration * rate,
           abort.signal
         )
         if (!abort.signal.aborted) setReference(stretch)
@@ -155,10 +152,11 @@ export function ComparePlayer({
       abort.abort()
       stop()
     }
-  }, [file, match.track_id, start, stop])
+  }, [file, match.track_id, start, rate, stop])
 
   const duration = clip?.buffer.duration ?? 0
 
+  /** `from` is a share of the clip, 0 to 1. */
   const play = async (target: PlayTarget, from = 0) => {
     stop()
     if (!clip || !reference) return
@@ -169,25 +167,28 @@ export function ComparePlayer({
     const lanes =
       target === "both" ? [clip, reference] : [target === "clip" ? clip : reference]
     const begin = context.currentTime + 0.05
+    // On its own the reference plays at its normal speed.
+    const length = target === "reference" ? duration * rate : duration
     sources.current = lanes.map((lane) => {
       const source = context.createBufferSource()
       const gain = context.createGain()
       gain.gain.value = lanes.length > 1 ? 0.6 : 1
       source.buffer = lane.buffer
       source.connect(gain).connect(context.destination)
-      source.start(begin, from)
+      if (target === "both" && lane === reference) source.playbackRate.value = rate
+      source.start(begin, from * lane.buffer.duration)
       return source
     })
     sources.current[0].onended = stop
     setPlaying(target)
 
     const tick = () => {
-      const at = Math.max(0, from + context.currentTime - begin)
+      const at = from + Math.max(0, context.currentTime - begin) / length
       heads.current.forEach((head, i) => {
         if (!head) return
         const active = target === "both" || (target === "clip") === (i === 0)
         head.style.opacity = active ? "1" : "0"
-        head.style.left = `${Math.min(100, (at / duration) * 100)}%`
+        head.style.left = `${Math.min(1, at) * 100}%`
       })
       frame.current = requestAnimationFrame(tick)
     }
@@ -231,18 +232,24 @@ export function ComparePlayer({
             spans={clipSpans}
             tone={tone}
             dimmed={playing === "reference"}
-            onSeek={(f) => void play(playing ?? "both", f * duration)}
+            onSeek={(f) => void play(playing ?? "both", f)}
             playhead={headRef(0)}
           />
           <LaneRow
             name="Reference"
-            detail={offset === null ? "from the start" : `similar part, ${formatTime(start)}`}
+            detail={
+              match.position
+                ? `${formatTime(start)} to ${formatTime(start + duration * rate)}`
+                : offset === null
+                  ? "from the start"
+                  : `similar part, ${formatTime(start)}`
+            }
             lane={reference}
-            duration={duration}
+            duration={duration * rate}
             spans={referenceSpans}
             tone={tone}
             dimmed={playing === "clip"}
-            onSeek={(f) => void play(playing ?? "both", f * duration)}
+            onSeek={(f) => void play(playing ?? "both", f)}
             playhead={headRef(1)}
           />
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -271,6 +278,13 @@ export function ComparePlayer({
               </span>
             )}
           </div>
+          {Math.abs(rate - 1) >= 0.02 && (
+            <p className="text-sm text-muted-foreground">
+              Your clip is about {Math.round(Math.abs(rate - 1) * 100)}%{" "}
+              {rate > 1 ? "faster" : "slower"} than the track, so &ldquo;Play both
+              together&rdquo; adjusts the track to keep them in step.
+            </p>
+          )}
         </>
       )}
     </section>

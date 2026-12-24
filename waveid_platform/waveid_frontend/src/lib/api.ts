@@ -75,6 +75,16 @@ export interface SegmentMatch {
   score: number
 }
 
+export interface TrackPosition {
+  /** Track time where the clip begins; negative if the clip begins before the track */
+  start: number
+  /** Track seconds per clip second: above 1 means the clip was sped up */
+  rate: number
+  semitones: number
+  /** Other start times where the track plays the same audio */
+  repeats: number[]
+}
+
 export interface QueryMatch {
   track_id: string
   filename: string
@@ -84,6 +94,8 @@ export interface QueryMatch {
   hits: number
   segments: SegmentMatch[]
   match_strength: "strong" | "moderate" | "weak"
+  /** Only for the top match; null if the clip can't be placed exactly */
+  position: TrackPosition | null
 }
 
 export interface QueryResponse {

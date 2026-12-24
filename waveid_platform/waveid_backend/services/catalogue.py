@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Dict, List
 from uuid import uuid4
 
-from ..config import INDEX_DIR
+from ..config import INDEX_DIR, REFERENCE_DIR
 
 
 _tracks: Dict[str, Dict[str, object]] = {}
@@ -223,6 +223,11 @@ def segments_by_track() -> Dict[str, List[Dict[str, object]]]:
         )
         for track_id, segment_ids in _track_segments.items()
     }
+
+
+def reference_audio_path(track_id: str) -> Path | None:
+    """The stored audio file of a track, if there is one."""
+    return next((p for p in REFERENCE_DIR.glob(f"{track_id}.*") if p.is_file()), None)
 
 
 def track_filename(track_id: str) -> str:

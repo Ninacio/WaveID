@@ -68,6 +68,10 @@ CONFIDENT_ALIGNMENT = float(os.getenv("WAVEID_CONFIDENT_ALIGNMENT", "0.70"))
 PROBABLE_ALIGNMENT = float(os.getenv("WAVEID_PROBABLE_ALIGNMENT", "0.60"))
 ALIGNED_SIMILARITY = float(os.getenv("WAVEID_ALIGNED_SIMILARITY", "0.95"))
 
+# Exact placement (see services/alignment.py): correlation needed to report a time.
+# Clips of other songs reached 0.33 at most in testing.
+MIN_ALIGNMENT_SCORE = float(os.getenv("WAVEID_MIN_ALIGNMENT_SCORE", "0.35"))
+
 # Duplicate detection: when ingesting, warn if an existing track exceeds this
 # average similarity against the new track's sampled segments.
 DUPLICATE_THRESHOLD = float(os.getenv("WAVEID_DUPLICATE_THRESHOLD", "0.9"))

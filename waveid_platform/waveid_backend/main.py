@@ -63,6 +63,7 @@ from .middleware.frontend import FrontendMiddleware
 from .middleware.security_headers import SecurityHeadersMiddleware
 from .security.auth import verify_api_key_value
 from .security.validation import read_bounded_upload, validate_track_id, validate_upload
+from .services.alignment import locate
 from .services.audio_io import load_audio_from_bytes
 from .services.catalogue import (
     add_segments,
@@ -71,6 +72,7 @@ from .services.catalogue import (
     embedding_to_track_map,
     get_track,
     list_tracks,
+    reference_audio_path,
     reset_state as reset_catalogue,
     update_track_metadata,
 )
@@ -209,6 +211,16 @@ class SegmentMatch(BaseModel):
     score: float
 
 
+class TrackPosition(BaseModel):
+    # Track time where the clip begins; negative if the clip begins before the track.
+    start: float
+    # Track seconds per clip second: above 1 means the clip was sped up.
+    rate: float
+    semitones: int
+    # Other start times where the track plays the same audio.
+    repeats: list[float] = Field(default_factory=list)
+
+
 class QueryMatch(BaseModel):
     track_id: str
     filename: str
@@ -218,6 +230,8 @@ class QueryMatch(BaseModel):
     hits: int
     segments: list[SegmentMatch] = Field(default_factory=list)
     match_strength: str = "moderate"
+    # Exact placement of the clip; only for the top match, None if it can't be placed.
+    position: TrackPosition | None = None
 
 
 class QueryResponse(BaseModel):
@@ -631,6 +645,19 @@ async def query_clip(
         for idx, item in enumerate(top_rows)
     ]
 
+    if matches and (found := locate(matches[0].track_id, waveform, sr)):
+        top = matches[0]
+        top.position = TrackPosition(
+            start=found.start,
+            rate=found.rate,
+            semitones=found.semitones,
+            repeats=found.repeats,
+        )
+        # The embeddings may have followed a similar section; use the exact one.
+        for segment in top.segments:
+            segment.ref_start = max(0.0, found.start + segment.query_start * found.rate)
+            segment.ref_end = max(0.0, found.start + segment.query_end * found.rate)
+
     if len(confidences) >= 2:
         confidence_gap = float(confidences[0] - confidences[1])
     elif len(confidences) == 1:
@@ -682,15 +709,11 @@ async def stream_catalogue_audio(request: Request, track_id: str):
     if get_track(safe_id) is None:
         raise HTTPException(status_code=404, detail="Track not found.")
 
-    if REFERENCE_DIR.exists():
-        for ref in REFERENCE_DIR.glob(f"{safe_id}.*"):
-            if ref.is_file():
-                media_type = _AUDIO_MEDIA_TYPES.get(
-                    ref.suffix.lower(), "application/octet-stream"
-                )
-                return FileResponse(ref, media_type=media_type, filename=ref.name)
-
-    raise HTTPException(status_code=404, detail="Reference audio not found.")
+    ref = reference_audio_path(safe_id)
+    if ref is None:
+        raise HTTPException(status_code=404, detail="Reference audio not found.")
+    media_type = _AUDIO_MEDIA_TYPES.get(ref.suffix.lower(), "application/octet-stream")
+    return FileResponse(ref, media_type=media_type, filename=ref.name)
 
 
 @app.patch("/catalogue/{track_id}", response_model=TrackDetail)

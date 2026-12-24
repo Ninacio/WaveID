@@ -163,7 +163,7 @@ All routes are defined in `waveid_backend/main.py`.
 }
 ```
 
-Each `QueryMatch` includes `similarity`, `coverage`, `match_strength` (`strong` | `moderate` | `weak`), and per-segment alignments.
+Each `QueryMatch` includes `similarity`, `coverage`, `match_strength` (`strong` | `moderate` | `weak`), and per-segment alignments. The top match also has `position`: where the clip starts in the track (`start`, in seconds), its speed relative to the track (`rate`), its pitch change (`semitones`), and `repeats`, other start times where the track plays the same audio. `position` is `null` when the clip can't be placed reliably.
 
 **`POST /ingest-track`** → `IngestResponse`
 
@@ -319,8 +319,9 @@ When you upload a clip and click **Identify**:
 4. Compute an **embedding** (fingerprint) per segment
 5. Search the index for similar catalogue embeddings
 6. Rank tracks; compute confidence, similarity gap, segment alignments
-7. Save query file to `data/queries/`
-8. Return JSON
+7. Slide the clip along the top track's stored audio to find exactly where it starts (`services/alignment.py`)
+8. Save query file to `data/query/`
+9. Return JSON
 
 Example response shape:
 
@@ -341,7 +342,8 @@ Example response shape:
           "ref_end": 47.0,
           "score": 0.98
         }
-      ]
+      ],
+      "position": { "start": 45.0, "rate": 1.0, "semitones": 0, "repeats": [112.9] }
     }
   ],
   "confidence_label": "low",
@@ -354,9 +356,9 @@ Example response shape:
 
 ### Step 3 — Frontend again
 
-- Renders match cards with alignment visuals
+- Shows the verdict, where the clip starts in the track, and the reasons for the label
 - For playback: `getTrackAudioUrl(track_id)` → browser loads `GET /catalogue/{id}/audio`
-- WaveSurfer draws the waveform from that URL
+- The matching stretch is drawn next to the clip and plays in step with it
 
 **Two API interactions for one feature:** one JSON call (match data), one binary stream (reference audio).
 

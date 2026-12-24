@@ -72,8 +72,22 @@ export function reasons(result: QueryResponse, top: QueryMatch): Reason[] {
   ]
 }
 
-/** Where the clip sits in the track: the offset most lined-up moments agree on. */
+export function formatTime(seconds: number): string {
+  const whole = Math.max(0, Math.round(seconds))
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`
+}
+
+/** Every time the clip's audio starts in the track, in order. */
+export function startTimes(match: QueryMatch): string[] {
+  if (!match.position) return []
+  const { start, repeats } = match.position
+  return [start, ...repeats].sort((a, b) => a - b).map(formatTime)
+}
+
+/** Where the clip starts in the track. Without an exact position, a rough guess:
+ * the offset most lined-up moments agree on. */
 export function trackOffset(match: QueryMatch): number | null {
+  if (match.position) return match.position.start
   const offsets = match.segments.map((s) => s.ref_start - s.query_start)
   let best: number | null = null
   let votes = 0
