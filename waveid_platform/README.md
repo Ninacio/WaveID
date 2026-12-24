@@ -217,6 +217,14 @@ curl -X POST "http://localhost:8000/identify" -F "file=@path/to/full_track.mp3"
 
 AcoustID compares the first two minutes and the total length, so send the full track. It is not made for short clips or altered audio; use `POST /query` for those.
 
+Or send a link to a public SoundCloud track, which needs no keys:
+
+```bash
+curl -X POST "http://localhost:8000/identify" -F "soundcloud_url=https://soundcloud.com/artist/track"
+```
+
+A link is matched by its title and uploader, because SoundCloud's API terms do not allow fingerprinting its audio. A track with an unusual title may not be found, and a match does not prove the audio is the same.
+
 The response has `identified`, a `message` to show, and up to five `candidates` with title, artist, release, ISRC and links. If a key or `fpcalc` is missing, `identified` is `false` and `message` says what to fix.
 
 ---

@@ -196,6 +196,8 @@ Send a form with either `file` or `soundcloud_url`, not both.
 
 An upload is fingerprinted with Chromaprint (`services/chromaprint_id.py`) and looked up in AcoustID, then MusicBrainz adds the release, ISRC and links (`services/musicbrainz.py`). AcoustID needs the whole track, not a clip.
 
+A SoundCloud link is matched by name only. `services/soundcloud.py` reads the public title and uploader, and MusicBrainz is searched for a recording with the same title and artist. No keys are needed and the audio is never fetched, because SoundCloud's API terms do not allow fingerprinting it.
+
 ---
 
 ## 5. Backend architecture

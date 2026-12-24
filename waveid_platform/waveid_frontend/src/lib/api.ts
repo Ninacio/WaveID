@@ -130,12 +130,9 @@ export interface ExternalLink {
 }
 
 export interface SoundCloudSource {
-  track_id: string
   title: string
   artist: string
   permalink_url: string
-  artwork_url: string | null
-  duration_ms: number
 }
 
 export interface IdentifyCandidate {
@@ -159,7 +156,6 @@ export interface IdentifyResponse {
 
 export interface IdentifyStatus {
   acoustid_configured: boolean
-  soundcloud_configured: boolean
   fpcalc_available: boolean
 }
 

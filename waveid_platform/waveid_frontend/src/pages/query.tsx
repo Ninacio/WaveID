@@ -175,18 +175,13 @@ export function QueryPage() {
                 <CardContent className="flex gap-3 pt-6 text-sm">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
                   <div className="space-y-1">
-                    <p className="font-medium">Global identification needs server setup</p>
+                    <p className="font-medium">Identifying uploads needs server setup</p>
                     <ul className="list-inside list-disc text-muted-foreground">
                       {!status.acoustid_configured && (
                         <li>Set WAVEID_ACOUSTID_API_KEY in waveid_platform/.env (free at acoustid.org)</li>
                       )}
                       {!status.fpcalc_available && (
                         <li>Install Chromaprint fpcalc and set FPCALC in waveid_platform/.env</li>
-                      )}
-                      {!status.soundcloud_configured && (
-                        <li>
-                          Optional: WAVEID_SOUNDCLOUD_CLIENT_ID and _SECRET for SoundCloud URLs
-                        </li>
                       )}
                     </ul>
                   </div>
@@ -201,7 +196,7 @@ export function QueryPage() {
                   SoundCloud link
                 </CardTitle>
                 <CardDescription>
-                  Paste a public SoundCloud track URL. Audio is fingerprinted in-session only.
+                  Paste a public track URL. It is matched by title and artist, not by its audio.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -217,7 +212,7 @@ export function QueryPage() {
                 </div>
                 <Button
                   className="w-full"
-                  disabled={!soundcloudUrl.trim() || globalPending || !globalReady}
+                  disabled={!soundcloudUrl.trim() || globalPending}
                   onClick={() => scMutation.mutate(soundcloudUrl)}
                 >
                   {scMutation.isPending ? (
