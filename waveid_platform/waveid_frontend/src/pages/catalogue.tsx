@@ -51,7 +51,7 @@ const tableBodyVariants = {
 
 const rowVariants = {
   hidden: { opacity: 0, y: 8 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.22, ease: "easeOut" } },
+  visible: { opacity: 1, y: 0, transition: { duration: 0.22, ease: "easeOut" as const } },
 }
 import { Skeleton } from "@/components/ui/skeleton"
 
