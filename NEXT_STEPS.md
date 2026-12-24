@@ -69,7 +69,7 @@ shortlist, by kind of change, for the embeddings alone, the new method alone, an
 - [ ] The benchmark improves on all three levels, and "high" is still almost never wrong.
 - [ ] Clips of songs that are not in the catalogue still get "low".
 - [ ] `scripts/cross_genre_eval.py --tracks-per-genre 5 --max-query-segments 0` is no worse
-      than 86.6% with the audio check.
+      than 90.1% with the audio check.
 - [ ] Query time is measured (0.3-0.7 s on a five-song catalogue today).
 - [ ] The final score comes from the benchmark's version 2 sets, which are not downloaded
       yet and should not be used for tuning.
