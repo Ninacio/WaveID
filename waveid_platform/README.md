@@ -89,6 +89,22 @@ The response lists top-k matched tracks with similarity scores.
 curl "http://localhost:8000/catalogue"
 ```
 
+Catalogues saved by earlier versions may hold tracks whose fingerprints were mixed up or
+lost when another track was deleted. The backend looks for them when it starts and lists
+any it finds in its log. To repair them, delete all the listed tracks and add them again.
+Deleting removes the stored audio too, so first copy it from `data/reference/` if you have
+no other copy.
+
+---
+
+## Tests
+
+```bash
+python -m unittest
+```
+
+The tests use temporary catalogues, never the app's own one.
+
 ---
 
 ## Settings and Keys

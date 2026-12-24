@@ -87,6 +87,7 @@ from .services.identify import (
     save_upload_to_temp,
 )
 from .services.chromaprint_id import fpcalc_available
+from .services.integrity import damaged_tracks
 from .services.ranking import match_catalogue
 from .services.search import add_reference_embeddings, query_similar
 from .services.search import remove_embeddings
@@ -138,6 +139,15 @@ async def _startup() -> None:
         )
 
     if not RESET_ON_STARTUP:
+        damaged = damaged_tracks()
+        if damaged:
+            logger.warning(
+                "%d track(s) have missing or mixed-up fingerprints. Delete all of them, "
+                "then add them again. Deleting also removes the stored audio, so copy it "
+                "from data/reference first if you have no other copy.\n%s",
+                len(damaged),
+                "\n".join(f"  {t.filename} ({t.track_id}): {t.problem}" for t in damaged),
+            )
         return
 
     from .config import INDEX_DIR
