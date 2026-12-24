@@ -1,6 +1,9 @@
 """
 Summarise evaluation CSV results by transform type.
 
+Reports accuracy for the fingerprint ranking alone and, if the CSV has it, after the
+audio check. CSVs from before the audio check was added still work.
+
 Usage:
     python -m scripts.summarise_evaluation --input-csv "data/index/eval_results.csv"
 """
@@ -17,21 +20,38 @@ def _rate(num: int, den: int) -> float:
     return (num / den) if den else 0.0
 
 
+def _add(stats: dict[str, int], row: dict[str, str]) -> None:
+    stats["n"] += 1
+    stats["top1"] += int(row.get("hit_top1", "0") or 0)
+    stats["topk"] += int(row.get("hit_topk", "0") or 0)
+    stats["checked_top1"] += int(row.get("checked_top1", "0") or 0)
+    stats["checked_topk"] += int(row.get("checked_topk", "0") or 0)
+
+
+def _empty() -> dict[str, int]:
+    return {"n": 0, "top1": 0, "topk": 0, "checked_top1": 0, "checked_topk": 0}
+
+
+def _metrics(checked: bool) -> list[tuple[str, str]]:
+    """(key, heading) of each metric to report."""
+    metrics = [("top1", "Top-1"), ("topk", "Top-k")]
+    if checked:
+        metrics += [
+            ("checked_top1", "Top-1 with audio check"),
+            ("checked_topk", "Top-k with audio check"),
+        ]
+    return metrics
+
+
 def _build_group_stats(
     rows: list[dict[str, str]],
     key_field: str,
 ) -> dict[str, dict[str, int]]:
     """Count up the total queries, top-1 hits, and top-k hits for each unique value of key_field."""
-    grouped: dict[str, dict[str, int]] = defaultdict(
-        lambda: {"n": 0, "top1": 0, "topk": 0}
-    )
+    grouped: dict[str, dict[str, int]] = defaultdict(_empty)
     for row in rows:
         key = row.get(key_field, "unknown")
-        hit_top1 = int(row.get("hit_top1", "0") or 0)
-        hit_topk = int(row.get("hit_topk", "0") or 0)
-        grouped[key]["n"] += 1
-        grouped[key]["top1"] += hit_top1
-        grouped[key]["topk"] += hit_topk
+        _add(grouped[key], row)
     return grouped
 
 
@@ -40,35 +60,45 @@ def _write_group_csv(
     overall: dict[str, int],
     grouped: dict[str, dict[str, int]],
     key_name: str,
+    checked: bool,
 ) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8", newline="") as handle:
-        fieldnames = [key_name, "n", "top1_hits", "top1_rate", "topk_hits", "topk_rate"]
+        metrics = [key for key, _ in _metrics(checked)]
+        fieldnames = [key_name, "n"]
+        for key in metrics:
+            fieldnames += [f"{key}_hits", f"{key}_rate"]
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
         writer.writeheader()
-        writer.writerow(
-            {
-                key_name: "overall",
-                "n": overall["n"],
-                "top1_hits": overall["top1"],
-                "top1_rate": f"{_rate(overall['top1'], overall['n']):.6f}",
-                "topk_hits": overall["topk"],
-                "topk_rate": f"{_rate(overall['topk'], overall['n']):.6f}",
-            }
-        )
-        for key in sorted(grouped.keys()):
-            stats = grouped[key]
-            n = stats["n"]
-            writer.writerow(
-                {
-                    key_name: key,
-                    "n": n,
-                    "top1_hits": stats["top1"],
-                    "top1_rate": f"{_rate(stats['top1'], n):.6f}",
-                    "topk_hits": stats["topk"],
-                    "topk_rate": f"{_rate(stats['topk'], n):.6f}",
-                }
-            )
+        for name, stats in [("overall", overall), *sorted(grouped.items())]:
+            row: dict[str, object] = {key_name: name, "n": stats["n"]}
+            for key in metrics:
+                row[f"{key}_hits"] = stats[key]
+                row[f"{key}_rate"] = f"{_rate(stats[key], stats['n']):.6f}"
+            writer.writerow(row)
+
+
+def _print_line(name: str, stats: dict[str, int], checked: bool) -> None:
+    n = stats["n"]
+    parts = [
+        f"{key}={stats[key]}/{n} ({_rate(stats[key], n):.2%})"
+        for key, _ in _metrics(checked)
+    ]
+    print(f"{name}: n={n} " + " ".join(parts))
+
+
+def _markdown_table(
+    title: str, grouped: dict[str, dict[str, int]], checked: bool
+) -> list[str]:
+    metrics = _metrics(checked)
+    lines = [
+        "| " + " | ".join([title, "N", *(heading for _, heading in metrics)]) + " |",
+        "| --- |" + " ---: |" * (len(metrics) + 1),
+    ]
+    for name, stats in sorted(grouped.items()):
+        rates = [f"{_rate(stats[key], stats['n']):.2%}" for key, _ in metrics]
+        lines.append("| " + " | ".join([name, str(stats["n"]), *rates]) + " |")
+    return lines
 
 
 def main() -> int:
@@ -103,13 +133,12 @@ def main() -> int:
         print("No rows found in input CSV.")
         return 1
 
+    checked = "checked_top1" in reader[0]
     grouped = _build_group_stats(reader, "transform")
     severity_rows: list[dict[str, str]] = []
-    overall = {"n": 0, "top1": 0, "topk": 0}
+    overall = _empty()
     for row in reader:
-        overall["n"] += 1
-        overall["top1"] += int(row.get("hit_top1", "0") or 0)
-        overall["topk"] += int(row.get("hit_topk", "0") or 0)
+        _add(overall, row)
         transform = row.get("transform", "unknown")
         severity = row.get("severity", "unknown")
         severity_rows.append(
@@ -122,70 +151,36 @@ def main() -> int:
 
     print("Evaluation Summary")
     print("------------------")
-    print(
-        f"overall: n={overall['n']} "
-        f"top1={overall['top1']}/{overall['n']} ({_rate(overall['top1'], overall['n']):.2%}) "
-        f"topk={overall['topk']}/{overall['n']} ({_rate(overall['topk'], overall['n']):.2%})"
-    )
+    _print_line("overall", overall, checked)
     print("")
     print("By transform:")
-    for transform in sorted(grouped.keys()):
-        stats = grouped[transform]
-        n = stats["n"]
-        print(
-            f"- {transform}: n={n} "
-            f"top1={stats['top1']}/{n} ({_rate(stats['top1'], n):.2%}) "
-            f"topk={stats['topk']}/{n} ({_rate(stats['topk'], n):.2%})"
-        )
+    for transform in sorted(grouped):
+        _print_line(f"- {transform}", grouped[transform], checked)
 
     if args.output_csv:
         output_path = Path(args.output_csv)
-        _write_group_csv(output_path, overall, grouped, "transform")
+        _write_group_csv(output_path, overall, grouped, "transform", checked)
         print("")
         print(f"Saved grouped summary CSV: {output_path}")
 
     if args.severity_output_csv:
         severity_path = Path(args.severity_output_csv)
-        _write_group_csv(severity_path, overall, severity_grouped, "transform_severity")
+        _write_group_csv(severity_path, overall, severity_grouped, "transform_severity", checked)
         print(f"Saved severity summary CSV: {severity_path}")
 
     if args.report_md:
         report_path = Path(args.report_md)
         report_path.parent.mkdir(parents=True, exist_ok=True)
-        lines: list[str] = []
-        lines.append("# Evaluation Summary Report")
-        lines.append("")
-        lines.append(
-            f"- Overall samples: {overall['n']}"
-        )
-        lines.append(
-            f"- Top-1 accuracy: {_rate(overall['top1'], overall['n']):.2%} ({overall['top1']}/{overall['n']})"
-        )
-        lines.append(
-            f"- Top-k accuracy: {_rate(overall['topk'], overall['n']):.2%} ({overall['topk']}/{overall['n']})"
-        )
-        lines.append("")
-        lines.append("## By Transform")
-        lines.append("")
-        lines.append("| Transform | N | Top-1 | Top-k |")
-        lines.append("| --- | ---: | ---: | ---: |")
-        for transform in sorted(grouped.keys()):
-            stats = grouped[transform]
-            n = stats["n"]
+        n = overall["n"]
+        lines = ["# Evaluation Summary Report", "", f"- Overall samples: {n}"]
+        for key, heading in _metrics(checked):
             lines.append(
-                f"| {transform} | {n} | {_rate(stats['top1'], n):.2%} | {_rate(stats['topk'], n):.2%} |"
+                f"- {heading} accuracy: {_rate(overall[key], n):.2%} ({overall[key]}/{n})"
             )
-        lines.append("")
-        lines.append("## By Transform Severity")
-        lines.append("")
-        lines.append("| Transform:Severity | N | Top-1 | Top-k |")
-        lines.append("| --- | ---: | ---: | ---: |")
-        for key in sorted(severity_grouped.keys()):
-            stats = severity_grouped[key]
-            n = stats["n"]
-            lines.append(
-                f"| {key} | {n} | {_rate(stats['top1'], n):.2%} | {_rate(stats['topk'], n):.2%} |"
-            )
+        lines += ["", "## By Transform", ""]
+        lines += _markdown_table("Transform", grouped, checked)
+        lines += ["", "## By Transform Severity", ""]
+        lines += _markdown_table("Transform:Severity", severity_grouped, checked)
         report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"Saved markdown report: {report_path}")
 

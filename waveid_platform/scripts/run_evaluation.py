@@ -1,6 +1,9 @@
 """
 Run query evaluation over transformed clips and write a CSV report.
 
+Every clip is scored twice: by the fingerprint ranking alone (``hit_top1``, ``hit_topk``,
+``rank``) and after the audio check the app also does (``checked_*``).
+
 Usage:
     python -m scripts.run_evaluation --reference "path/to/ref.wav" --queries-dir "data/query/eval/blues00000_short"
 """
@@ -9,32 +12,32 @@ from __future__ import annotations
 
 import argparse
 import csv
+from contextlib import nullcontext
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from scripts.isolated_index import isolated_index
 from waveid_backend.config import (
+    AUDIO_CHECK_TOP_K,
     HOP_SECONDS,
     MAX_DURATION_SECONDS,
     MODEL_VERSION,
     MONO,
     NORMALIZE,
+    PLACED_FIT,
     QUERY_TRACK_TOP_K,
-    REFERENCE_DIR,
     SAMPLE_RATE,
     SEGMENT_SECONDS,
 )
+from waveid_backend.services import catalogue
+from waveid_backend.services.alignment import check_against_audio
 from waveid_backend.services.audio_io import load_audio_from_bytes
-from waveid_backend.services.catalogue import (
-    add_segments,
-    add_track,
-    reset_state as reset_catalogue_state,
-)
+from waveid_backend.services.catalogue import add_segments, add_track
+from waveid_backend.services.confidence import confidence_label
 from waveid_backend.services.embedding import extract_embedding
 from waveid_backend.services.ranking import match_catalogue
-from waveid_backend.services.search import (
-    add_reference_embeddings,
-    reset_state as reset_search_state,
-)
+from waveid_backend.services.search import add_reference_embeddings
 from waveid_backend.services.segmentation import segment_audio
 
 
@@ -64,24 +67,56 @@ def ingest_reference(path: Path, model_version: str | None = None) -> str:
     ]
     add_segments(track_id, segment_records)
 
-    REFERENCE_DIR.mkdir(parents=True, exist_ok=True)
-    reference_path = REFERENCE_DIR / f"{track_id}{path.suffix.lower()}"
+    catalogue.REFERENCE_DIR.mkdir(parents=True, exist_ok=True)
+    reference_path = catalogue.REFERENCE_DIR / f"{track_id}{path.suffix.lower()}"
     reference_path.write_bytes(contents)
     return track_id
 
 
-def query_track_matches(
+@dataclass
+class QueryResult:
+    ranked: list[dict[str, Any]]  # tracks by fingerprint alone, best first
+    checked: list[dict[str, Any]]  # the same after the audio check, as in the app
+    fit: float | None  # how well the clip fits the top checked track's audio
+    label: str  # confidence label the app would show
+    start: float | None  # where the clip starts in that track, if it could be placed
+
+
+def rank_of(track_id: str, matches: list[dict[str, Any]]) -> int | None:
+    """Position of a track in a result list, counting from 1."""
+    for position, match in enumerate(matches, start=1):
+        if str(match["track_id"]) == track_id:
+            return position
+    return None
+
+
+def checked_columns(result: QueryResult, track_id: str) -> dict[str, Any]:
+    """CSV columns for the result after the audio check."""
+    rank = rank_of(track_id, result.checked)
+    return {
+        "checked_top1": int(rank == 1),
+        "checked_topk": int(rank is not None),
+        "checked_rank": rank if rank is not None else "",
+        "checked_filename": result.checked[0]["filename"] if result.checked else "",
+        "audio_fit": f"{result.fit:.4f}" if result.fit is not None else "",
+        "confidence_label": result.label,
+        "matched_start": f"{result.start:.2f}" if result.start is not None else "",
+    }
+
+
+def query_track(
     path: Path,
     top_k: int,
     max_query_segments: int | None,
     model_version: str | None = None,
-) -> list[dict[str, Any]]:
+) -> QueryResult:
     """
-    Run a query clip against the index and return the top matching tracks.
+    Run a query clip against the index, with and without the audio check.
 
     Each query clip is split into segments, each segment is fingerprinted,
     and the results are aggregated at the track level so one score per track
-    is returned rather than one score per segment.
+    is returned rather than one score per segment. With ``max_query_segments``,
+    the audio check hears only those segments too.
     """
     contents = path.read_bytes()
     waveform, sr = load_audio_from_bytes(
@@ -102,7 +137,37 @@ def query_track_matches(
     else:
         segment_embeddings = [extract_embedding(waveform, sr, model_version=version)]
 
-    return match_catalogue(segment_embeddings, top_k=top_k)
+    times = [(s.start_time, s.end_time) for s in query_segments] or [
+        (0.0, waveform.size / sr)
+    ]
+    rows = match_catalogue(
+        segment_embeddings,
+        top_k=max(top_k, AUDIO_CHECK_TOP_K),
+        always_keep=AUDIO_CHECK_TOP_K,
+    )
+    heard = waveform[: int(round(times[-1][1] * sr))]
+    checked, found = check_against_audio(rows, heard, sr, times)
+
+    def shown(matches: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [m for i, m in enumerate(matches) if i == 0 or m["is_near"]][:top_k]
+
+    label = "low"
+    if checked:
+        top = checked[0]
+        label = confidence_label(
+            top["similarity"],
+            top["margin"],
+            top["hits"],
+            len(segment_embeddings),
+            fit=found.score if found else None,
+        )
+    return QueryResult(
+        ranked=shown(rows),
+        checked=shown(checked),
+        fit=found.score if found else None,
+        label=label,
+        start=found.start if found and found.score >= PLACED_FIT else None,
+    )
 
 
 def parse_transform(stem: str) -> tuple[str, str]:
@@ -127,7 +192,7 @@ def main() -> int:
         "--max-query-segments",
         type=int,
         default=3,
-        help="Cap query segments for faster evaluation.",
+        help="Cap query segments for faster evaluation; 0 uses the whole clip, as the app does.",
     )
     parser.add_argument(
         "--limit-queries",
@@ -138,7 +203,7 @@ def main() -> int:
     parser.add_argument(
         "--fresh-index",
         action="store_true",
-        help="Use isolated in-memory catalogue/index for faster evaluation runs.",
+        help="Use a temporary catalogue/index instead of the app's own.",
     )
     parser.add_argument(
         "--model-version",
@@ -165,26 +230,29 @@ def main() -> int:
         print(f"No WAV files found in: {queries_dir}")
         return 1
 
-    if args.fresh_index:
-        reset_catalogue_state(persist=False)
-        reset_search_state(persist=False)
+    with isolated_index() if args.fresh_index else nullcontext():
+        return _evaluate(reference_path, query_files, output_csv, args)
 
+
+def _evaluate(
+    reference_path: Path,
+    query_files: list[Path],
+    output_csv: Path,
+    args: argparse.Namespace,
+) -> int:
     model_version = args.model_version
     reference_track_id = ingest_reference(reference_path, model_version=model_version)
     rows: list[dict[str, Any]] = []
     for query_file in query_files:
-        matches = query_track_matches(
+        result = query_track(
             query_file,
             top_k=max(1, args.top_k),
             max_query_segments=args.max_query_segments,
             model_version=model_version,
         )
         transform, severity = parse_transform(query_file.stem)
-        rank = None
-        for idx, match in enumerate(matches, start=1):
-            if str(match["track_id"]) == reference_track_id:
-                rank = idx
-                break
+        matches = result.ranked
+        rank = rank_of(reference_track_id, matches)
         top = matches[0] if matches else {}
         rows.append(
             {
@@ -199,6 +267,7 @@ def main() -> int:
                 "hit_topk": int(rank is not None),
                 "rank": rank if rank is not None else "",
                 "num_matches": len(matches),
+                **checked_columns(result, reference_track_id),
             }
         )
 
@@ -214,6 +283,8 @@ def main() -> int:
     print(f"Queries evaluated: {len(rows)}")
     print(f"Top-1 hits: {top1}/{len(rows)}")
     print(f"Top-{max(1, args.top_k)} hits: {topk}/{len(rows)}")
+    checked = sum(int(row["checked_top1"]) for row in rows)
+    print(f"Top-1 hits with audio check: {checked}/{len(rows)}")
     print(f"Saved CSV: {output_csv}")
     return 0
 

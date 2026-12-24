@@ -11,6 +11,7 @@ import argparse
 from pathlib import Path
 
 from waveid_backend.config import (
+    AUDIO_CHECK_TOP_K,
     HOP_SECONDS,
     MAX_DURATION_SECONDS,
     MODEL_VERSION,
@@ -21,6 +22,7 @@ from waveid_backend.config import (
     SAMPLE_RATE,
     SEGMENT_SECONDS,
 )
+from waveid_backend.services.alignment import check_against_audio
 from waveid_backend.services.audio_io import load_audio_from_bytes
 from waveid_backend.services.catalogue import (
     add_segments,
@@ -87,7 +89,15 @@ def run_query(
     else:
         embeddings = [extract_embedding(waveform, sr)]
 
-    return match_catalogue(embeddings, top_k=top_k)
+    times = [(s.start_time, s.end_time) for s in segments] or [(0.0, waveform.size / sr)]
+    rows = match_catalogue(
+        embeddings, top_k=max(top_k, AUDIO_CHECK_TOP_K), always_keep=AUDIO_CHECK_TOP_K
+    )
+    heard = waveform[: int(round(times[-1][1] * sr))]
+    rows, found = check_against_audio(rows, heard, sr, times)
+    if found:
+        print(f"audio_fit={found.score:.3f}")
+    return [row for i, row in enumerate(rows) if i == 0 or row["is_near"]][:top_k]
 
 
 def main() -> int:

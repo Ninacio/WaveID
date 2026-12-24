@@ -308,6 +308,18 @@ Run transformed clips through query matching and save a CSV summary:
 python -m scripts.run_evaluation --reference "path/to/ref.wav" --queries-dir "data/query/eval/blues00000_short" --output-csv "data/index/eval_results.csv" --fresh-index
 ```
 
+Each clip is scored twice, so one run gives both accuracies:
+
+| Columns | Meaning |
+| --- | --- |
+| `hit_top1`, `hit_topk`, `rank` | Fingerprint ranking alone |
+| `checked_top1`, `checked_topk`, `checked_rank`, `checked_filename` | After the top five tracks are compared with the clip's audio, as the app does |
+| `audio_fit`, `confidence_label`, `matched_start` | How well the clip fits the top track, the label the app would show, and where the clip starts in that track (seconds) |
+
+`--max-query-segments` limits how much of each clip both steps use. Use `0` for the whole clip, which is what the app does.
+
+`--fresh-index` uses a temporary catalogue that is deleted afterwards. Without it, the reference is added to the app's own catalogue. `cross_genre_eval` and `severity_sweep` always use a temporary one.
+
 Summarise the results (overall and by transform):
 
 ```bash
@@ -332,7 +344,7 @@ Use these notes directly in Chapter 5 to keep reporting consistent and concise:
 
 - **Scoring interpretation:** Treat `score` as relative confidence across retrieved candidates, not an absolute per-track probability.
 - **Fixed protocol:** Report dataset split, transform set, catalogue size, and fixed query settings (`segment`, `hop`, `top_k`).
-- **Core metrics:** Include Top-1 and Top-k (Top-3 or Top-5), plus confidence gap summary.
+- **Core metrics:** Include Top-1 and Top-k (Top-3 or Top-5), plus confidence gap summary. Say whether each figure is with or without the audio check.
 - **Error analysis:** Add 3-5 representative ambiguous/failure cases (e.g., same-genre swap under pitch shift) with brief cause notes.
 - **Limitations:** State that ranking is sensitive to catalogue composition and transformed clips can align with timbrally similar tracks.
 - **Reproducibility:** Include exact commands and key config values (`MODEL_VERSION`, `QUERY_EMBEDDING_TOP_K`, transform options).

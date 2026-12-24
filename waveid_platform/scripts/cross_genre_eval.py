@@ -25,16 +25,13 @@ import soundfile as sf
 from scipy.signal import butter, sosfilt
 
 import waveid_backend.config as cfg
-from waveid_backend.services.catalogue import (
-    reset_state as reset_catalogue,
-)
-from waveid_backend.services.search import (
-    reset_state as reset_search,
-)
+from scripts.isolated_index import isolated_index
 from scripts.run_evaluation import (
+    checked_columns,
     ingest_reference,
-    query_track_matches,
     parse_transform,
+    query_track,
+    rank_of,
 )
 from waveid_backend.services.transforms import lossy_mp3_roundtrip, LOSSY_MP3_BITRATES
 
@@ -123,23 +120,22 @@ def main() -> int:
                         help="Path to genres_original/ containing genre subdirs.")
     parser.add_argument("--tracks-per-genre", type=int, default=5)
     parser.add_argument("--max-seconds", type=float, default=5.0)
-    parser.add_argument("--max-query-segments", type=int, default=1)
+    parser.add_argument("--max-query-segments", type=int, default=1,
+                        help="Segments of each clip to use; 0 uses the whole clip, as the app does.")
     parser.add_argument("--top-k", type=int, default=10)
     parser.add_argument("--model-version", choices=["baseline-v1", "contrastive-v1"], default=None)
     parser.add_argument("--output-csv", default="data/index/cross_genre_eval.csv")
     args = parser.parse_args()
+    with isolated_index():
+        return _run(args)
 
+
+def _run(args: argparse.Namespace) -> int:
     gtzan = args.gtzan_root.resolve()
     model = args.model_version or cfg.MODEL_VERSION
 
-    # The default top-k is tuned for a small index. With 50 tracks each having many segments, we need to retrieve more candidates before track-level aggregation.
-    original_emb_top_k = cfg.QUERY_EMBEDDING_TOP_K
-    cfg.QUERY_EMBEDDING_TOP_K = 50
-
-    # ── Phase 1: reset index and ingest all references ──────────────
+    # ── Phase 1: ingest all references ──────────────────────────────
     print("=== Phase 1: Ingesting references into combined index ===")
-    reset_catalogue(persist=False)
-    reset_search(persist=False)
 
     track_map: dict[str, dict[str, str]] = {}  # track_id -> {filename, genre}
     total_ingested = 0
@@ -187,17 +183,14 @@ def main() -> int:
                 )
 
                 for qf in query_files:
-                    matches = query_track_matches(
+                    result = query_track(
                         qf, top_k=args.top_k, max_query_segments=args.max_query_segments,
                         model_version=model,
                     )
                     transform, severity = parse_transform(qf.stem)
                     # Find where the correct reference track appears in the ranked results
-                    rank = None
-                    for idx, m in enumerate(matches, 1):
-                        if str(m["track_id"]) == ref_tid:
-                            rank = idx
-                            break
+                    matches = result.ranked
+                    rank = rank_of(ref_tid, matches)
                     top = matches[0] if matches else {}
                     top_tid = str(top.get("track_id", ""))
                     top_meta = track_map.get(top_tid, {})
@@ -216,14 +209,14 @@ def main() -> int:
                         "hit_topk": int(rank is not None),
                         "rank": rank if rank is not None else "",
                         "num_matches": len(matches),
+                        **checked_columns(result, ref_tid),
                     })
 
-                status = "OK" if all(r["hit_top1"] for r in rows[-len(query_files):]) else "MISS"
+                status = "OK" if all(r["checked_top1"] for r in rows[-len(query_files):]) else "MISS"
                 print(f"  [{ref_index}/{total_ingested}] {ref_genre}/{wav_path.name}  {status}")
 
     finally:
         shutil.rmtree(tmp_root, ignore_errors=True)
-        cfg.QUERY_EMBEDDING_TOP_K = original_emb_top_k
 
     # ── Phase 3: write CSV and print summary ────────────────────────
     out = Path(args.output_csv)
@@ -240,38 +233,52 @@ def main() -> int:
     topk = sum(int(r["hit_topk"]) for r in rows)
     print(f"{'='*60}")
     print(f"OVERALL  top-1: {top1}/{n} ({100*top1/n:.1f}%)   top-{args.top_k}: {topk}/{n} ({100*topk/n:.1f}%)")
+    c1 = sum(int(r["checked_top1"]) for r in rows)
+    ck = sum(int(r["checked_topk"]) for r in rows)
+    print(f"WITH AUDIO CHECK  top-1: {c1}/{n} ({100*c1/n:.1f}%)   top-{args.top_k}: {ck}/{n} ({100*ck/n:.1f}%)")
     print(f"{'='*60}")
 
+    # how far each label can be trusted
+    print(f"\n{'Confidence':<12} {'Right song':>12} {'Rate':>7}")
+    print("-" * 34)
+    for label in ("high", "medium", "low"):
+        lr = [r for r in rows if r["confidence_label"] == label]
+        if lr:
+            l1 = sum(int(r["checked_top1"]) for r in lr)
+            print(f"{label:<12} {l1:>6}/{len(lr):<5} {100*l1/len(lr):>6.1f}%")
+
     # per genre
-    print(f"\n{'Genre':<12} {'Top-1':>8} {'Rate':>7}")
-    print("-" * 30)
+    print(f"\n{'Genre':<12} {'Top-1':>8} {'Rate':>7}  {'Checked':>8}")
+    print("-" * 40)
     for genre in GENRES:
         gr = [r for r in rows if r["ref_genre"] == genre]
         if not gr:
             continue
         g1 = sum(int(r["hit_top1"]) for r in gr)
-        print(f"{genre:<12} {g1:>4}/{len(gr):<4} {100*g1/len(gr):>6.1f}%")
+        gc = sum(int(r["checked_top1"]) for r in gr)
+        print(f"{genre:<12} {g1:>4}/{len(gr):<4} {100*g1/len(gr):>6.1f}%  {100*gc/len(gr):>7.1f}%")
 
     # per transform
     transforms = sorted(set(r["transform"] for r in rows))
-    print(f"\n{'Transform':<12} {'Top-1':>8} {'Rate':>7}  {'Mean Score':>10}")
-    print("-" * 45)
+    print(f"\n{'Transform':<12} {'Top-1':>8} {'Rate':>7}  {'Checked':>8}  {'Mean Score':>10}")
+    print("-" * 55)
     for t in transforms:
         tr = [r for r in rows if r["transform"] == t]
         t1 = sum(int(r["hit_top1"]) for r in tr)
         scores = [float(r["top_score"]) for r in tr if r["hit_top1"]]
         ms = f"{sum(scores)/len(scores):.3f}" if scores else "n/a"
-        print(f"{t:<12} {t1:>4}/{len(tr):<4} {100*t1/len(tr):>6.1f}%  {ms:>10}")
+        tc = sum(int(r["checked_top1"]) for r in tr)
+        print(f"{t:<12} {t1:>4}/{len(tr):<4} {100*t1/len(tr):>6.1f}%  {100*tc/len(tr):>7.1f}%  {ms:>10}")
 
     # cross-genre mismatches
-    misses = [r for r in rows if not int(r["hit_top1"])]
+    misses = [r for r in rows if not int(r["checked_top1"])]
     if misses:
         print(f"\n{'='*60}")
-        print(f"MISRANKED queries ({len(misses)}):")
+        print(f"STILL WRONG after the audio check ({len(misses)}):")
         print(f"{'='*60}")
         for r in misses[:30]:
             print(f"  {r['ref_genre']}/{r['reference_file']}  {r['transform']}({r['severity']})  "
-                  f"-> {r['top_genre']}/{r['top_filename']}  score={r['top_score']}  rank={r['rank']}")
+                  f"-> {r['checked_filename']}  fit={r['audio_fit']}  {r['confidence_label']}  rank={r['checked_rank']}")
         if len(misses) > 30:
             print(f"  ... and {len(misses)-30} more")
 

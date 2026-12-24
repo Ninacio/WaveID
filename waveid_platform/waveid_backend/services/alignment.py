@@ -20,7 +20,7 @@ from scipy.fft import irfft, next_fast_len, rfft
 from scipy.ndimage import uniform_filter1d
 from scipy.signal import stft
 
-from ..config import CONFIDENT_FIT, MAX_DURATION_SECONDS, PLACED_FIT
+from ..config import AUDIO_CHECK_TOP_K, CONFIDENT_FIT, MAX_DURATION_SECONDS, PLACED_FIT
 from .audio_io import load_audio_from_bytes
 from .catalogue import reference_audio_path
 
@@ -266,3 +266,21 @@ def locate_best(
             return position, found[position]
     best = int(np.argmax(fits))
     return (best, found[best]) if fits[best] >= PLACED_FIT else (0, first)
+
+
+def check_against_audio(
+    rows: list[dict[str, object]],
+    waveform: np.ndarray,
+    sr: int,
+    times: list[tuple[float, float]],
+) -> tuple[list[dict[str, object]], Alignment | None]:
+    """Settle the embedding ranking with the audio: move the track that really fits to
+    the front of ``rows`` (from ``match_catalogue``) and return how the clip fits it."""
+    winner, found = locate_best(
+        [str(row["track_id"]) for row in rows[:AUDIO_CHECK_TOP_K]], waveform, sr, times
+    )
+    if winner == 0:
+        return rows, found
+    # Keep the scores in line with the new order.
+    chosen = {**rows[winner], "score": float(rows[0]["score"]) + 0.01}
+    return [chosen, *rows[:winner], *rows[winner + 1 :]], found

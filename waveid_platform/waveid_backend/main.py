@@ -66,7 +66,7 @@ from .middleware.frontend import FrontendMiddleware
 from .middleware.security_headers import SecurityHeadersMiddleware
 from .security.auth import verify_api_key_value
 from .security.validation import read_bounded_upload, validate_track_id, validate_upload
-from .services.alignment import locate_best
+from .services.alignment import check_against_audio
 from .services.audio_io import load_audio_from_bytes
 from .services.catalogue import (
     add_segments,
@@ -610,17 +610,7 @@ async def query_clip(
         always_keep=AUDIO_CHECK_TOP_K,
     )
     # The embeddings sometimes rank a similar song first; the audio settles it.
-    winner, found = locate_best(
-        [str(item["track_id"]) for item in top_rows[:AUDIO_CHECK_TOP_K]],
-        waveform,
-        sr,
-        query_seg_times,
-    )
-    if winner > 0:
-        chosen = top_rows.pop(winner)
-        # Keep the scores in line with the new order.
-        chosen["score"] = float(top_rows[0]["score"]) + 0.01
-        top_rows.insert(0, chosen)
+    top_rows, found = check_against_audio(top_rows, waveform, sr, query_seg_times)
     top_rows = [
         item for idx, item in enumerate(top_rows) if idx == 0 or item["is_near"]
     ][:QUERY_TRACK_TOP_K]

@@ -29,12 +29,13 @@ from waveid_backend.services.transforms import (
     lossy_mp3_roundtrip,
     normalise,
 )
+from scripts.isolated_index import isolated_index
 from scripts.run_evaluation import (
+    checked_columns,
     ingest_reference,
-    query_track_matches,
+    query_track,
+    rank_of,
 )
-from waveid_backend.services.catalogue import reset_state as reset_catalogue_state
-from waveid_backend.services.search import reset_state as reset_search_state
 
 SWEEP_GRID: dict[str, list[float]] = {
     "pitch": [-6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6],
@@ -98,6 +99,8 @@ def main() -> int:
     fieldnames = [
         "reference", "transform", "severity", "severity_value",
         "top_score", "hit_top1", "hit_topk", "rank",
+        "checked_top1", "checked_topk", "checked_rank", "checked_filename",
+        "audio_fit", "confidence_label", "matched_start",
     ]
 
     rows: list[dict] = []
@@ -115,58 +118,57 @@ def main() -> int:
             if 0 < max_samples < waveform.shape[0]:
                 waveform = waveform[:max_samples]
 
-        reset_catalogue_state(persist=False)
-        reset_search_state(persist=False)
-        ref_track_id = ingest_reference(ref_path, model_version=args.model_version)
+        with isolated_index():
+            ref_track_id = ingest_reference(ref_path, model_version=args.model_version)
 
-        for kind, grid in SWEEP_GRID.items():
-            for value in grid:
-                done += 1
-                label = _severity_label(kind, value)
-                try:
-                    transformed = _apply(waveform, sr, kind, value, rng)
-                    transformed = normalise(transformed)
-                except Exception as exc:
-                    print(f"  [{done}/{total}] {ref_path.stem} {kind} {label}: ERROR {exc}")
+            for kind, grid in SWEEP_GRID.items():
+                for value in grid:
+                    done += 1
+                    label = _severity_label(kind, value)
+                    try:
+                        transformed = _apply(waveform, sr, kind, value, rng)
+                        transformed = normalise(transformed)
+                    except Exception as exc:
+                        print(f"  [{done}/{total}] {ref_path.stem} {kind} {label}: ERROR {exc}")
+                        rows.append({
+                            "reference": ref_path.stem, "transform": kind,
+                            "severity": label, "severity_value": value,
+                            "top_score": "", "hit_top1": 0, "hit_topk": 0, "rank": "",
+                            "checked_top1": 0, "checked_topk": 0,
+                        })
+                        continue
+
+                    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+                        tmp_path = Path(tmp.name)
+                    try:
+                        sf.write(tmp_path.as_posix(), transformed, sr)
+                        result = query_track(
+                            tmp_path, top_k=args.top_k,
+                            max_query_segments=1, model_version=args.model_version,
+                        )
+                    finally:
+                        tmp_path.unlink(missing_ok=True)
+
+                    matches = result.ranked
+                    rank = rank_of(ref_track_id, matches)
+                    top = matches[0] if matches else {}
+                    score = top.get("score", 0.0)
+
                     rows.append({
-                        "reference": ref_path.stem, "transform": kind,
-                        "severity": label, "severity_value": value,
-                        "top_score": "", "hit_top1": 0, "hit_topk": 0, "rank": "",
+                        "reference": ref_path.stem,
+                        "transform": kind,
+                        "severity": label,
+                        "severity_value": value,
+                        "top_score": round(float(score), 6) if score else "",
+                        "hit_top1": int(rank == 1),
+                        "hit_topk": int(rank is not None),
+                        "rank": rank if rank is not None else "",
+                        **checked_columns(result, ref_track_id),
                     })
-                    continue
-
-                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-                    tmp_path = Path(tmp.name)
-                try:
-                    sf.write(tmp_path.as_posix(), transformed, sr)
-                    matches = query_track_matches(
-                        tmp_path, top_k=args.top_k,
-                        max_query_segments=1, model_version=args.model_version,
-                    )
-                finally:
-                    tmp_path.unlink(missing_ok=True)
-
-                rank = None
-                for idx, m in enumerate(matches, 1):
-                    if str(m["track_id"]) == ref_track_id:
-                        rank = idx
-                        break
-                top = matches[0] if matches else {}
-                score = top.get("score", 0.0)
-
-                rows.append({
-                    "reference": ref_path.stem,
-                    "transform": kind,
-                    "severity": label,
-                    "severity_value": value,
-                    "top_score": round(float(score), 6) if score else "",
-                    "hit_top1": int(rank == 1),
-                    "hit_topk": int(rank is not None),
-                    "rank": rank if rank is not None else "",
-                })
-                status = "HIT" if rank == 1 else "MISS"
-                print(f"  [{done}/{total}] {ref_path.stem} {kind} {label}: "
-                      f"score={score:.4f}  {status}")
+                    status = "HIT" if rank == 1 else "MISS"
+                    print(f"  [{done}/{total}] {ref_path.stem} {kind} {label}: "
+                          f"score={score:.4f}  {status}  "
+                          f"fit={result.fit or 0:.2f} {result.label}")
 
     args.output_csv.parent.mkdir(parents=True, exist_ok=True)
     with args.output_csv.open("w", newline="", encoding="utf-8") as f:
@@ -176,6 +178,9 @@ def main() -> int:
 
     hit1 = sum(int(r["hit_top1"]) for r in rows)
     print(f"\nSweep complete: {hit1}/{len(rows)} top-1 hits")
+    for label in ("high", "medium", "low"):
+        count = sum(r.get("confidence_label") == label for r in rows)
+        print(f"  {label} confidence after the audio check: {count}/{len(rows)}")
     print(f"Saved: {args.output_csv}")
     return 0
 
