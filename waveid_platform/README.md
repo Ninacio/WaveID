@@ -58,13 +58,17 @@ python -m scripts.ingest_dataset --dataset "../datasets/GTZAN/genres_original" -
 
 This ingests up to 5 tracks per genre into the catalogue. Run this *before* starting the backend so the index is populated; the backend loads the persisted catalogue on startup.
 
-### 3. Start the backend
+### 3. Build the frontend and start the backend
 
 ```bash
+cd waveid_frontend
+npm install
+npm run build
+cd ..
 uvicorn waveid_backend.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-- **Web UI:** `http://localhost:8000` – minimal frontend for upload and results
+- **Web UI:** `http://localhost:8000` – the React frontend (needs the build above)
 - **API docs:** `http://localhost:8000/docs`
 
 ### 4. Query with a clip

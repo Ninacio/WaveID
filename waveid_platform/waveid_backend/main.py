@@ -63,6 +63,7 @@ from .config import (
     SOUNDCLOUD_CONFIGURED,
     STRONG_MATCH_SIMILARITY,
 )
+from .middleware.frontend import FrontendMiddleware
 from .middleware.security_headers import SecurityHeadersMiddleware
 from .security.auth import verify_api_key_value
 from .security.validation import read_bounded_upload, validate_track_id, validate_upload
@@ -103,6 +104,11 @@ app = FastAPI(
 )
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# Built by `npm run build` in waveid_frontend (not committed).
+_STATIC_DIR = Path(__file__).resolve().parent / "static"
+app.add_middleware(FrontendMiddleware, static_dir=_STATIC_DIR)
+# Added after the frontend so its responses get the security headers too.
 app.add_middleware(SecurityHeadersMiddleware)
 
 if CORS_ORIGINS:
@@ -143,23 +149,16 @@ async def _startup() -> None:
     reset_search(persist=False)
 
 
-_STATIC_DIR = Path(__file__).resolve().parent / "static"
-if _STATIC_DIR.exists():
-    app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
+_ASSETS_DIR = _STATIC_DIR / "assets"
+if _ASSETS_DIR.is_dir():
+    app.mount("/assets", StaticFiles(directory=str(_ASSETS_DIR)), name="assets")
 
-    @app.get("/")
-    @limiter.limit(RATE_LIMIT_DEFAULT)
-    async def root(request: Request):
-        """Serve the minimal frontend UI."""
-        index_path = _STATIC_DIR / "index.html"
-        if index_path.exists():
-            from fastapi.responses import FileResponse
 
-            return FileResponse(
-                index_path,
-                headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
-            )
-        return {"message": "WaveID API", "docs": "/docs"}
+@app.get("/")
+@limiter.limit(RATE_LIMIT_DEFAULT)
+async def root(request: Request) -> dict[str, str]:
+    """Fallback when the frontend has not been built."""
+    return {"message": "WaveID API", "docs": "/docs"}
 
 
 class DuplicateInfo(BaseModel):

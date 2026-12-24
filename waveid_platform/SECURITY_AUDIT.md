@@ -60,7 +60,7 @@ This document records security controls implemented in WaveID and remaining vuln
 | Issue | Risk | Mitigation recommendation |
 |-------|------|---------------------------|
 | **OpenAPI docs exposed (`/docs`, `/redoc`)** | Attack surface enumeration | Disable in production via env flag or protect behind auth |
-| **Startup catalogue wipe default (`WAVEID_RESET_ON_STARTUP=true`)** | Data loss on deploy/restart | Set `WAVEID_RESET_ON_STARTUP=false` in production |
+| **Optional startup catalogue wipe (`WAVEID_RESET_ON_STARTUP`)** | Data loss on deploy/restart if enabled | Off by default; leave it unset or `false` in production |
 | **IP-based rate limiting only** | Shared NAT users blocked together; attackers rotate IPs | Combine with API key or user-based limits |
 | **MP3 magic-byte check is partial** | Some malformed MP3 may pass initial bytes check | Add full decode validation (already partially done in `load_audio_from_bytes`) |
 | **`.au` in allowed extensions but limited decode support** | Unexpected 400 errors or inconsistent behaviour | Add `.au` decoder in `audio_io.py` or remove from allowed list |
@@ -86,7 +86,7 @@ Before exposing WaveID to the public internet:
 
 1. Set `WAVEID_API_KEY` to a strong random value (32+ chars).
 2. Set `WAVEID_REQUIRE_API_KEY=true`.
-3. Set `WAVEID_RESET_ON_STARTUP=false`.
+3. Leave `WAVEID_RESET_ON_STARTUP` unset or `false` (the default).
 4. Deploy behind HTTPS.
 5. Restrict or disable `/docs` and `/redoc`.
 6. Set `WAVEID_CORS_ORIGINS` to your frontend origin only.

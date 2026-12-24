@@ -24,6 +24,11 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  build: {
+    // FastAPI serves the app from here (see waveid_backend/middleware/frontend.py).
+    outDir: path.resolve(__dirname, "../waveid_backend/static"),
+    emptyOutDir: true,
+  },
   server: {
     proxy: Object.fromEntries(
       apiRoutes.map((route) => [

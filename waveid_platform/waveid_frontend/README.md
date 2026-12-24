@@ -35,9 +35,13 @@ Override the backend target with `VITE_BACKEND_URL` if it runs elsewhere.
 ## Build
 
 ```bash
-npm run build      # type-check + production build to dist/
+npm run build      # type-check + production build to ../waveid_backend/static/
 npm run preview    # preview the production build
 ```
+
+FastAPI serves the build at `http://localhost:8000`. The output is not committed,
+so run the build after cloning or changing the frontend, and restart the backend
+after the first build.
 
 ## Structure
 

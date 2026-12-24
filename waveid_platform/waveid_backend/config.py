@@ -70,8 +70,8 @@ REQUIRE_API_KEY: bool = os.getenv("WAVEID_REQUIRE_API_KEY", "false").lower() in 
     "true",
     "yes",
 }
-# Wipe catalogue on startup (disable in production to preserve persisted index).
-RESET_ON_STARTUP: bool = os.getenv("WAVEID_RESET_ON_STARTUP", "true").lower() in {
+# Wipe catalogue on startup. Off by default so ingested tracks survive restarts.
+RESET_ON_STARTUP: bool = os.getenv("WAVEID_RESET_ON_STARTUP", "false").lower() in {
     "1",
     "true",
     "yes",
