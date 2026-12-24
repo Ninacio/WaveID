@@ -42,7 +42,7 @@ def lookup_audio_file(path: Path, max_length: int = 120) -> AcoustIdLookupResult
     if not ACOUSTID_CONFIGURED:
         return AcoustIdLookupResult(
             duration_seconds=0.0,
-            error="AcoustID is not configured. Set WAVEID_ACOUSTID_API_KEY in the server environment.",
+            error="AcoustID is not configured. Set WAVEID_ACOUSTID_API_KEY in waveid_platform/.env and restart the server.",
         )
     if not fpcalc_available():
         return AcoustIdLookupResult(
@@ -62,7 +62,9 @@ def lookup_audio_file(path: Path, max_length: int = 120) -> AcoustIdLookupResult
         )
 
     try:
-        duration, fingerprint = acoustid.fingerprint_file(str(path), max_length=max_length)
+        duration, fingerprint = acoustid.fingerprint_file(
+            str(path), maxlength=max_length, force_fpcalc=True
+        )
     except acoustid.FingerprintGenerationError as exc:
         return AcoustIdLookupResult(duration_seconds=0.0, error=f"Could not fingerprint audio: {exc}")
     except FileNotFoundError:
@@ -80,10 +82,19 @@ def lookup_audio_file(path: Path, max_length: int = 120) -> AcoustIdLookupResult
             fingerprint,
             int(duration),
             meta=["recordings"],
+            timeout=20,
         )
     except acoustid.WebServiceError as exc:
         logger.warning("AcoustID lookup failed: %s", exc)
         return AcoustIdLookupResult(duration_seconds=duration_seconds, error=str(exc))
+
+    # pyacoustid returns AcoustID's own errors (such as a wrong key) instead of raising.
+    if response.get("status") != "ok":
+        reason = (response.get("error") or {}).get("message") or "unexpected response"
+        logger.warning("AcoustID rejected the lookup: %s", reason)
+        return AcoustIdLookupResult(
+            duration_seconds=duration_seconds, error=f"AcoustID rejected the lookup: {reason}."
+        )
 
     candidates = _parse_acoustid_response(response)
     return AcoustIdLookupResult(duration_seconds=duration_seconds, candidates=candidates)
@@ -111,7 +122,8 @@ def _parse_acoustid_response(response: dict[str, Any]) -> list[AcoustIdCandidate
             results.append(
                 AcoustIdCandidate(
                     score=score,
-                    recording_id=str(item["id"]),
+                    # item["id"] is an AcoustID, not a MusicBrainz recording id.
+                    recording_id=None,
                     title="Unknown title",
                     artist="Unknown artist",
                 )

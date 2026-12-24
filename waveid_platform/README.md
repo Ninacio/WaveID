@@ -91,6 +91,34 @@ curl "http://localhost:8000/catalogue"
 
 ---
 
+## Settings and Keys
+
+Copy the example file, fill it in, and restart the server:
+
+```bash
+cd waveid_platform
+cp .env.example .env   # Windows: copy .env.example .env
+```
+
+The server and the scripts read `waveid_platform/.env` wherever they are started from. A real environment variable wins over the same name in the file. Git ignores `.env`: never commit it.
+
+**Protecting the server:** with `WAVEID_API_KEY` set, delete, reset and metadata edits need that key. Uploading reference tracks needs it too if `WAVEID_REQUIRE_API_KEY=true`. Queries, identification and the catalogue list stay open. Enter the same key on the Settings page of the web UI.
+
+**Global identification of uploads** needs two things:
+
+1. A free AcoustID application key from <https://acoustid.org/new-application>, as `WAVEID_ACOUSTID_API_KEY`.
+2. Chromaprint's `fpcalc` program. On Windows, set `FPCALC` to the full path of the copy in `tools/Chromaprint/`, with forward slashes. On macOS run `brew install chromaprint`, on Debian or Ubuntu `apt install libchromaprint-tools`.
+
+Check the setup:
+
+```bash
+curl "http://localhost:8000/identify/status"
+```
+
+`acoustid_configured` and `fpcalc_available` should both be `true`.
+
+---
+
 ## API Reference
 
 Base URL: `http://localhost:8000` (default). All endpoints return JSON unless noted.
@@ -176,6 +204,20 @@ curl -X POST "http://localhost:8000/query" \
 - `hits`: Number of query segments that line up in time with this track.
 - `confidence_gap`: Difference between top-1 and top-2 confidence.
 - `confidence_label`: `high`, `medium`, or `low`, based on how well the clip fits the matched track's own audio. If they cannot be compared, it falls back to how far the track leads every other track and how many segments line up in time.
+
+---
+
+### `POST /identify`
+
+Look up a whole track in AcoustID and MusicBrainz, instead of your own catalogue. See [Settings and Keys](#settings-and-keys) first.
+
+```bash
+curl -X POST "http://localhost:8000/identify" -F "file=@path/to/full_track.mp3"
+```
+
+AcoustID compares the first two minutes and the total length, so send the full track. It is not made for short clips or altered audio; use `POST /query` for those.
+
+The response has `identified`, a `message` to show, and up to five `candidates` with title, artist, release, ISRC and links. If a key or `fpcalc` is missing, `identified` is `false` and `message` says what to fix.
 
 ---
 
@@ -277,6 +319,15 @@ For quicker checks on larger catalogues, limit query windows:
 ```bash
 python -m scripts.query_smoke_test --reference "path/to/ref.wav" --query "path/to/query.wav" --max-query-segments 5
 ```
+
+## Tests
+
+```bash
+pip install pytest httpx
+python -m pytest tests
+```
+
+The tests replace AcoustID, MusicBrainz and SoundCloud with stand-ins, so they need no keys or network. The two that fingerprint audio are skipped if `fpcalc` is missing.
 
 ## Transformation Generator (Evaluation Prep)
 

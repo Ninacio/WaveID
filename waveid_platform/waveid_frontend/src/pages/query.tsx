@@ -178,10 +178,10 @@ export function QueryPage() {
                     <p className="font-medium">Global identification needs server setup</p>
                     <ul className="list-inside list-disc text-muted-foreground">
                       {!status.acoustid_configured && (
-                        <li>Set WAVEID_ACOUSTID_API_KEY on the backend (free at acoustid.org)</li>
+                        <li>Set WAVEID_ACOUSTID_API_KEY in waveid_platform/.env (free at acoustid.org)</li>
                       )}
                       {!status.fpcalc_available && (
-                        <li>Install Chromaprint fpcalc and set FPCALC in the server environment</li>
+                        <li>Install Chromaprint fpcalc and set FPCALC in waveid_platform/.env</li>
                       )}
                       {!status.soundcloud_configured && (
                         <li>
@@ -237,9 +237,9 @@ export function QueryPage() {
 
             <Card>
               <CardHeader>
-                <CardTitle>Or upload a clip</CardTitle>
+                <CardTitle>Or upload a track</CardTitle>
                 <CardDescription>
-                  Phone recording, DJ rip, or distorted snippet — WAV, MP3, or AU.
+                  The whole track, from its start, as WAV, MP3, or AU. Short clips rarely match here.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -287,7 +287,7 @@ export function QueryPage() {
                 <EmptyState
                   icon={Globe}
                   title="No results yet"
-                  description="Paste a SoundCloud link or upload a clip to search global music databases for the original recording."
+                  description="Paste a SoundCloud link or upload a track to search global music databases for the original recording."
                 />
               ) : (
                 <IdentifyResults result={globalResult} />

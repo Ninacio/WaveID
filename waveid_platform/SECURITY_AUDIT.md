@@ -12,7 +12,7 @@ This document records security controls implemented in WaveID and remaining vuln
 
 ### 2. Secrets management
 - Full codebase scan found **no hardcoded API keys, tokens, or passwords**.
-- `WAVEID_API_KEY` and all tunable settings load from **environment variables** (`waveid_backend/config.py`).
+- `WAVEID_API_KEY` and all tunable settings load from **environment variables** or the git-ignored `waveid_platform/.env` (`waveid_backend/config.py`).
 - `.env.example` documents required variables; `.gitignore` blocks `.env`, credentials JSON, and secret files from git.
 - Frontend (`static/index.html`) contains **no secrets**; API keys must never be embedded client-side.
 
