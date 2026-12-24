@@ -163,7 +163,7 @@ All routes are defined in `waveid_backend/main.py`.
 }
 ```
 
-Each `QueryMatch` includes `similarity`, `coverage`, `match_strength` (`strong` | `moderate` | `weak`), and per-segment alignments. The top match also has `position`: where the clip starts in the track (`start`, in seconds), its speed relative to the track (`rate`), its pitch change (`semitones`), and `repeats`, other start times where the track plays the same audio. `position` is `null` when the clip can't be placed reliably. `fit` (at most 1) says how well the clip matches the track's own audio, and decides `confidence_label`: 0.60 or more is `high`, 0.47 or more is `medium`. If the audio can't be compared, `fit` is `null` and the label falls back to the embeddings.
+Each `QueryMatch` includes `similarity`, `coverage`, `match_strength` (`strong` | `moderate` | `weak`), and per-segment alignments. The top match also has `position`: where the clip starts in the track (`start`, in seconds), its speed relative to the track (`rate`), its pitch change (`semitones`), and `repeats`, other start times where the track plays the same audio. `position` is `null` when the clip can't be placed reliably. `fit` (at most 1) says how well the clip matches the track's own audio, and decides `confidence_label`: 0.55 or more is `high`, 0.45 or more is `medium`. If the audio can't be compared, `fit` is `null` and the label falls back to the embeddings.
 
 **`POST /ingest-track`** → `IngestResponse`
 
@@ -319,7 +319,7 @@ When you upload a clip and click **Identify**:
 4. Compute an **embedding** (fingerprint) per segment
 5. Search the index for similar catalogue embeddings
 6. Rank tracks; compute confidence, similarity gap, segment alignments
-7. Slide the clip along the top track's stored audio to find exactly where it starts (`services/alignment.py`)
+7. Slide the clip along the stored audio of the best tracks (up to 5) to confirm the right one and find exactly where it starts (`services/alignment.py`)
 8. Save query file to `data/query/`
 9. Return JSON
 

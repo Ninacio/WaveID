@@ -79,7 +79,7 @@ export function reasons(result: QueryResponse, top: QueryMatch): Reason[] {
     return [
       {
         title: `The audio is a ${asPercent(top.fit)} fit`,
-        detail: "Other songs rarely get past 45%.",
+        detail: "Other songs rarely get past 30%.",
       },
       {
         title: moments,
@@ -98,7 +98,7 @@ export function reasons(result: QueryResponse, top: QueryMatch): Reason[] {
       : [
           {
             title: "The audio doesn't fit",
-            detail: `Laid over the track, the best spot is a ${asPercent(top.fit)} fit. A real match is usually above 60%.`,
+            detail: `Laid over the track, the best spot is a ${asPercent(top.fit)} fit. A real match is usually above 55%.`,
           },
         ]
   return [

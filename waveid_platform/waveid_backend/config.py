@@ -69,11 +69,14 @@ PROBABLE_ALIGNMENT = float(os.getenv("WAVEID_PROBABLE_ALIGNMENT", "0.60"))
 ALIGNED_SIMILARITY = float(os.getenv("WAVEID_ALIGNED_SIMILARITY", "0.95"))
 
 # Fit of the clip against the track's own audio (see services/alignment.py). In
-# testing, other songs stayed below 0.47 (0.58 for a few 3 s clips) and the right
-# song was nearly always above 0.60.
+# testing, other songs stayed below 0.33 (0.54 for clips of about 1 s) and 97% of
+# right ones were above 0.55.
 # Fit needed to report a time and call a match at least "medium", then "high".
-PLACED_FIT = float(os.getenv("WAVEID_PLACED_FIT", "0.47"))
-CONFIDENT_FIT = float(os.getenv("WAVEID_CONFIDENT_FIT", "0.60"))
+PLACED_FIT = float(os.getenv("WAVEID_PLACED_FIT", "0.45"))
+CONFIDENT_FIT = float(os.getenv("WAVEID_CONFIDENT_FIT", "0.55"))
+# How many of the best-ranked tracks to compare with the clip. On 155 songs, 5 put
+# the right one first for 84% of altered clips, against 74% for 1 and 90% for 10.
+AUDIO_CHECK_TOP_K = int(os.getenv("WAVEID_AUDIO_CHECK_TOP_K", "5"))
 # Fit a single two-second moment needs to count as lined up.
 MOMENT_FIT = float(os.getenv("WAVEID_MOMENT_FIT", "0.4"))
 

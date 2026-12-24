@@ -9,16 +9,18 @@ track's, at every plausible speed and pitch, to find the one spot that fits best
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from typing import Sequence
 
 import numpy as np
 from scipy.fft import irfft, next_fast_len, rfft
 from scipy.ndimage import uniform_filter1d
 from scipy.signal import stft
 
-from ..config import MAX_DURATION_SECONDS
+from ..config import CONFIDENT_FIT, MAX_DURATION_SECONDS, PLACED_FIT
 from .audio_io import load_audio_from_bytes
 from .catalogue import reference_audio_path
 
@@ -32,6 +34,8 @@ _RATES = np.round(np.arange(0.80, 1.2501, 0.02), 3)  # clip speed relative to th
 _FINE_STEPS = np.arange(-0.015, 0.0151, 0.005)
 _PLAIN_BONUS = 0.01  # settles near-ties in favour of unaltered audio
 _REPEAT_SCORE = 0.9  # a section this close to the matched one is a repeat of it
+_SILENCE = 1e-4  # frame energy, relative to the average, that counts as silence
+_QUIET_SHARE = 0.1  # least energy a spot is judged by, relative to the track average
 _LONGEST_SECONDS = 30.0  # longer clips are placed by their middle
 _MIN_SECONDS = 1.0
 
@@ -47,7 +51,9 @@ class Alignment:
 
 
 def features(waveform: np.ndarray, sr: int) -> np.ndarray:
-    """Loudness per semitone band and frame, with the slow-moving level removed."""
+    """The character of the sound: level per semitone band and frame, relative to its
+    surroundings and to the frame as a whole. Silent frames are zero, so that pauses
+    and cuts don't count as evidence."""
     freqs, _, spectrum = stft(
         waveform, sr, nperseg=_FRAME, noverlap=_FRAME - _HOP, padded=True
     )
@@ -57,9 +63,17 @@ def features(waveform: np.ndarray, sr: int) -> np.ndarray:
     # Triangular bands, at least two FFT bins wide so that low ones are never empty.
     width = np.maximum(centres * (2 ** (1 / 12) - 1), 1.5 * sr / _FRAME)
     bank = np.maximum(0, 1 - np.abs(freqs[None] - centres[:, None]) / width[:, None])
-    bands = np.log(bank @ power + 1e-3 * power.sum(axis=0).mean() / len(freqs) + 1e-12)
-    bands -= uniform_filter1d(bands, size=max(3, int(2 * sr / _HOP)), axis=1)
-    return bands.astype(np.float32)
+    energy = bank @ power
+    heard = (energy.mean(axis=0) > _SILENCE * energy.mean()).astype(float)
+    bands = np.log(energy + 1e-3 * power.sum(axis=0).mean() / len(freqs) + 1e-12)
+
+    def local_sum(values: np.ndarray) -> np.ndarray:
+        size = max(3, int(2 * sr / _HOP))
+        return uniform_filter1d(values, size, axis=-1, mode="constant")
+
+    bands -= local_sum(bands * heard) / np.maximum(local_sum(heard), 1e-6)
+    bands -= bands.mean(axis=0)
+    return (bands * heard).astype(np.float32)
 
 
 def _stretch(clip: np.ndarray, rate: float) -> np.ndarray:
@@ -96,7 +110,11 @@ def _search(clip, track, rates, shifts, edge):
             c = slice(max(shift, 0), bands + min(shift, 0))
             t = slice(max(-shift, 0), bands + min(-shift, 0))
             cross = irfft((track_f[t] * clip_f[c]).sum(axis=0), size)[:lags]
-            norm = np.sqrt(window[t].sum(axis=0) * clip_energy[c].sum()) + 1e-6
+            # Next to silence or past the track's ends there is almost nothing to divide
+            # by, which would turn rounding errors into huge scores.
+            under = window[t].sum(axis=0)
+            floor = _QUIET_SHARE * energy[t, -1].sum() * n / frames
+            norm = np.sqrt(np.maximum(under, floor) * clip_energy[c].sum()) + 1e-6
             yield float(rate), int(shift), cross / norm
 
 
@@ -224,3 +242,27 @@ def locate(
     except Exception:  # the match itself still stands without a time
         logger.exception("Could not align the clip with track %s", track_id)
         return None
+
+
+def locate_best(
+    track_ids: Sequence[str],
+    waveform: np.ndarray,
+    sr: int,
+    times: list[tuple[float, float]],
+) -> tuple[int, Alignment | None]:
+    """Compare a clip with the best-ranked tracks and return the position of the one it
+    really comes from. The first is kept unless another fits and it does not."""
+    if not track_ids:
+        return 0, None
+    first = locate(track_ids[0], waveform, sr, times)
+    if len(track_ids) == 1 or (first and first.score >= CONFIDENT_FIT):
+        return 0, first
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        rest = pool.map(lambda tid: locate(tid, waveform, sr, times), track_ids[1:])
+        found = [first, *rest]
+    fits = [f.score if f else 0.0 for f in found]
+    for position, fit in enumerate(fits):
+        if fit >= CONFIDENT_FIT:
+            return position, found[position]
+    best = int(np.argmax(fits))
+    return (best, found[best]) if fits[best] >= PLACED_FIT else (0, first)

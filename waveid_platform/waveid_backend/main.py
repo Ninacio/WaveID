@@ -39,6 +39,7 @@ from slowapi.util import get_remote_address
 from .config import (
     API_KEY_CONFIGURED,
     ACOUSTID_CONFIGURED,
+    AUDIO_CHECK_TOP_K,
     CORS_ORIGINS,
     DUPLICATE_SAMPLE_SEGMENTS,
     DUPLICATE_THRESHOLD,
@@ -65,7 +66,7 @@ from .middleware.frontend import FrontendMiddleware
 from .middleware.security_headers import SecurityHeadersMiddleware
 from .security.auth import verify_api_key_value
 from .security.validation import read_bounded_upload, validate_track_id, validate_upload
-from .services.alignment import locate
+from .services.alignment import locate_best
 from .services.audio_io import load_audio_from_bytes
 from .services.catalogue import (
     add_segments,
@@ -603,7 +604,26 @@ async def query_clip(
     query_embedding = np.mean(np.array(segment_embeddings, dtype=float), axis=0).tolist()
     query_duration = query_seg_times[-1][1] if query_seg_times else 0.0
 
-    top_rows = match_catalogue(segment_embeddings, top_k=QUERY_TRACK_TOP_K)
+    top_rows = match_catalogue(
+        segment_embeddings,
+        top_k=max(QUERY_TRACK_TOP_K, AUDIO_CHECK_TOP_K),
+        always_keep=AUDIO_CHECK_TOP_K,
+    )
+    # The embeddings sometimes rank a similar song first; the audio settles it.
+    winner, found = locate_best(
+        [str(item["track_id"]) for item in top_rows[:AUDIO_CHECK_TOP_K]],
+        waveform,
+        sr,
+        query_seg_times,
+    )
+    if winner > 0:
+        chosen = top_rows.pop(winner)
+        # Keep the scores in line with the new order.
+        chosen["score"] = float(top_rows[0]["score"]) + 0.01
+        top_rows.insert(0, chosen)
+    top_rows = [
+        item for idx, item in enumerate(top_rows) if idx == 0 or item["is_near"]
+    ][:QUERY_TRACK_TOP_K]
 
     if top_rows:
         logits = np.array([float(item["score"]) for item in top_rows], dtype=float)
@@ -615,11 +635,6 @@ async def query_clip(
     else:
         confidences = np.array([], dtype=float)
 
-    found = (
-        locate(str(top_rows[0]["track_id"]), waveform, sr, query_seg_times)
-        if top_rows
-        else None
-    )
     labels = [
         confidence_label(
             item["similarity"],
