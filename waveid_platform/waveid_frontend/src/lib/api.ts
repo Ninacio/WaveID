@@ -109,6 +109,45 @@ export interface IngestResponse {
   duplicate_of: DuplicateInfo | null
 }
 
+export interface ExternalLink {
+  type: string
+  url: string
+}
+
+export interface SoundCloudSource {
+  track_id: string
+  title: string
+  artist: string
+  permalink_url: string
+  artwork_url: string | null
+  duration_ms: number
+}
+
+export interface IdentifyCandidate {
+  score: number
+  title: string
+  artist: string
+  recording_id: string | null
+  release: string | null
+  isrc: string | null
+  links: ExternalLink[]
+}
+
+export interface IdentifyResponse {
+  source_type: string
+  duration_seconds: number
+  identified: boolean
+  message: string
+  soundcloud: SoundCloudSource | null
+  candidates: IdentifyCandidate[]
+}
+
+export interface IdentifyStatus {
+  acoustid_configured: boolean
+  soundcloud_configured: boolean
+  fpcalc_available: boolean
+}
+
 // ── Endpoints ───────────────────────────────────────────────────────────────
 
 export async function getHealth(): Promise<{ status: string }> {
@@ -132,6 +171,34 @@ export async function queryClip(file: File): Promise<QueryResponse> {
   form.append("file", file)
   return handle(
     await fetch(`${API_BASE}/query`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: form,
+    })
+  )
+}
+
+export async function getIdentifyStatus(): Promise<IdentifyStatus> {
+  return handle(await fetch(`${API_BASE}/identify/status`))
+}
+
+export async function identifySoundCloudUrl(url: string): Promise<IdentifyResponse> {
+  const form = new FormData()
+  form.append("soundcloud_url", url.trim())
+  return handle(
+    await fetch(`${API_BASE}/identify`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: form,
+    })
+  )
+}
+
+export async function identifyAudioFile(file: File): Promise<IdentifyResponse> {
+  const form = new FormData()
+  form.append("file", file)
+  return handle(
+    await fetch(`${API_BASE}/identify`, {
       method: "POST",
       headers: authHeaders(),
       body: form,

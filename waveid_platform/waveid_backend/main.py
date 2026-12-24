@@ -38,6 +38,7 @@ from slowapi.util import get_remote_address
 
 from .config import (
     API_KEY_CONFIGURED,
+    ACOUSTID_CONFIGURED,
     CORS_ORIGINS,
     DUPLICATE_SAMPLE_SEGMENTS,
     DUPLICATE_THRESHOLD,
@@ -59,6 +60,7 @@ from .config import (
     RESET_ON_STARTUP,
     SAMPLE_RATE,
     SEGMENT_SECONDS,
+    SOUNDCLOUD_CONFIGURED,
     STRONG_MATCH_SIMILARITY,
 )
 from .middleware.security_headers import SecurityHeadersMiddleware
@@ -77,6 +79,13 @@ from .services.catalogue import (
     update_track_metadata,
 )
 from .services.embedding import extract_embedding
+from .services.identify import (
+    IdentifyResult,
+    identify_soundcloud_url,
+    identify_uploaded_file,
+    save_upload_to_temp,
+)
+from .services.chromaprint_id import fpcalc_available
 from .services.search import add_reference_embeddings, query_similar
 from .services.search import remove_embeddings
 from .services.search import reset_state as reset_search
@@ -231,6 +240,77 @@ class AuthVerifyRequest(BaseModel):
 class AuthVerifyResponse(BaseModel):
     authenticated: bool
     message: str
+
+
+class ExternalLinkOut(BaseModel):
+    type: str
+    url: str
+
+
+class SoundCloudSourceOut(BaseModel):
+    track_id: str
+    title: str
+    artist: str
+    permalink_url: str
+    artwork_url: str | None = None
+    duration_ms: int = 0
+
+
+class IdentifyCandidateOut(BaseModel):
+    score: float
+    title: str
+    artist: str
+    recording_id: str | None = None
+    release: str | None = None
+    isrc: str | None = None
+    links: list[ExternalLinkOut] = Field(default_factory=list)
+
+
+class IdentifyResponse(BaseModel):
+    source_type: str
+    duration_seconds: float
+    identified: bool
+    message: str
+    soundcloud: SoundCloudSourceOut | None = None
+    candidates: list[IdentifyCandidateOut] = Field(default_factory=list)
+
+
+class IdentifyStatusResponse(BaseModel):
+    acoustid_configured: bool
+    soundcloud_configured: bool
+    fpcalc_available: bool
+
+
+def _identify_to_response(result: IdentifyResult) -> IdentifyResponse:
+    sc = None
+    if result.soundcloud is not None:
+        sc = SoundCloudSourceOut(
+            track_id=result.soundcloud.track_id,
+            title=result.soundcloud.title,
+            artist=result.soundcloud.artist,
+            permalink_url=result.soundcloud.permalink_url,
+            artwork_url=result.soundcloud.artwork_url,
+            duration_ms=result.soundcloud.duration_ms,
+        )
+    return IdentifyResponse(
+        source_type=result.source_type,
+        duration_seconds=result.duration_seconds,
+        identified=result.identified,
+        message=result.message,
+        soundcloud=sc,
+        candidates=[
+            IdentifyCandidateOut(
+                score=c.score,
+                title=c.title,
+                artist=c.artist,
+                recording_id=c.recording_id,
+                release=c.release,
+                isrc=c.isrc,
+                links=[ExternalLinkOut(type=link.type, url=link.url) for link in c.links],
+            )
+            for c in result.candidates
+        ],
+    )
 
 
 def _require_api_key_when_configured(
@@ -431,6 +511,59 @@ async def ingest_track(
         duration_seconds=duration_seconds,
         duplicate_of=duplicate_of,
     )
+
+
+@app.get("/identify/status", response_model=IdentifyStatusResponse)
+@limiter.limit(RATE_LIMIT_DEFAULT)
+async def identify_status(request: Request) -> IdentifyStatusResponse:
+    """Report whether global identification (AcoustID / SoundCloud / fpcalc) is configured."""
+    return IdentifyStatusResponse(
+        acoustid_configured=ACOUSTID_CONFIGURED,
+        soundcloud_configured=SOUNDCLOUD_CONFIGURED,
+        fpcalc_available=fpcalc_available(),
+    )
+
+
+@app.post("/identify", response_model=IdentifyResponse)
+@limiter.limit(RATE_LIMIT_DEFAULT)
+async def identify_global(
+    request: Request,
+    soundcloud_url: str | None = Form(default=None),
+    file: UploadFile | None = File(default=None),
+) -> IdentifyResponse:
+    """
+    Identify audio against global music databases (AcoustID / MusicBrainz).
+
+    Provide either a SoundCloud page URL or an uploaded audio file — not both.
+    SoundCloud audio is streamed in-session only and is not stored in the catalogue.
+    """
+    has_url = bool(soundcloud_url and soundcloud_url.strip())
+    has_file = file is not None and file.filename
+
+    if has_url and has_file:
+        raise HTTPException(status_code=400, detail="Provide either soundcloud_url or file, not both.")
+    if not has_url and not has_file:
+        raise HTTPException(status_code=400, detail="Provide a SoundCloud URL or an audio file.")
+
+    try:
+        if has_url:
+            result = identify_soundcloud_url(soundcloud_url.strip())
+        else:
+            max_bytes = MAX_UPLOAD_MB * 1024 * 1024
+            contents = await read_bounded_upload(file, max_bytes)
+            safe_filename = validate_upload(file.filename or "", contents)
+            suffix = Path(safe_filename).suffix or ".mp3"
+            temp_path = save_upload_to_temp(contents, suffix)
+            try:
+                result = identify_uploaded_file(temp_path)
+            finally:
+                temp_path.unlink(missing_ok=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    return _identify_to_response(result)
 
 
 @app.post("/query", response_model=QueryResponse)

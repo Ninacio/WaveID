@@ -90,3 +90,12 @@ CORS_ORIGINS: list[str] = [
 
 # External tool paths (optional; no secrets)
 FPCALC_PATH: str = os.getenv("FPCALC", "fpcalc")
+
+# Global audio identification (AcoustID + MusicBrainz)
+ACOUSTID_API_KEY: str = os.getenv("WAVEID_ACOUSTID_API_KEY", "").strip()
+ACOUSTID_CONFIGURED: bool = bool(ACOUSTID_API_KEY)
+
+# SoundCloud URL resolution and preview streaming (session-only; no persistent storage)
+SOUNDCLOUD_CLIENT_ID: str = os.getenv("WAVEID_SOUNDCLOUD_CLIENT_ID", "").strip()
+SOUNDCLOUD_CLIENT_SECRET: str = os.getenv("WAVEID_SOUNDCLOUD_CLIENT_SECRET", "").strip()
+SOUNDCLOUD_CONFIGURED: bool = bool(SOUNDCLOUD_CLIENT_ID and SOUNDCLOUD_CLIENT_SECRET)

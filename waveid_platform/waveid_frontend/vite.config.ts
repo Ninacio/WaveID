@@ -10,6 +10,7 @@ const BACKEND_URL = process.env.VITE_BACKEND_URL ?? "http://localhost:8000"
 const apiRoutes = [
   "/health",
   "/query",
+  "/identify",
   "/catalogue",
   "/ingest-track",
   "/reset-catalogue",

@@ -8,3 +8,4 @@ pydub
 torch>=2.0
 slowapi>=0.1.9
 pandas>=2.0
+pyacoustid>=1.3.0
