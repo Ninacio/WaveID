@@ -7,13 +7,16 @@ type Row = {
   tone?: "green" | "amber" | "default"
 }
 
+// A real result for a 12-second clip, worded like the results page.
+const SIMILARITY = 99.9
+
 const ROWS: Row[] = [
   { label: "REF_TRACK", value: "james_savage__on_time.mp3" },
-  { label: "SEGMENTS", value: "157 / 2.0s window" },
-  { label: "SIMILARITY", value: "0.9871", tone: "green" },
-  { label: "COVERAGE", value: "1.000", tone: "green" },
-  { label: "ALIGNMENT", value: "00:45.0 -> 01:06.2" },
-  { label: "VERDICT", value: "STRONG MATCH", tone: "green" },
+  { label: "MOMENTS", value: "11 of 11 line up", tone: "green" },
+  { label: "SIMILARITY", value: `${SIMILARITY}%`, tone: "green" },
+  { label: "LEAD", value: "13.4 points" },
+  { label: "CONFIDENCE", value: "HIGH", tone: "green" },
+  { label: "VERDICT", value: "LIKELY THE SAME SONG", tone: "green" },
 ]
 
 function toneClass(tone: Row["tone"]) {
@@ -23,7 +26,7 @@ function toneClass(tone: Row["tone"]) {
 }
 
 /**
- * Terminal-style live match report. On first view, rows stream in one by one
+ * Terminal-style sample match report. On first view, rows stream in one by one
  * (staggered), and the similarity value ticks up to its final reading before
  * the verdict locks. Reduced-motion users get the fully-settled report.
  */
@@ -35,7 +38,7 @@ export function MatchReport({ className }: { className?: string }) {
     window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
   const [visibleRows, setVisibleRows] = useState(reduced ? ROWS.length : 0)
-  const [sim, setSim] = useState(reduced ? 0.9871 : 0)
+  const [sim, setSim] = useState(reduced ? SIMILARITY : 0)
 
   useEffect(() => {
     if (reduced || !inView) return
@@ -55,7 +58,7 @@ export function MatchReport({ className }: { className?: string }) {
     const simStart = 260 * 2
     timers.push(
       window.setTimeout(() => {
-        const target = 0.9871
+        const target = SIMILARITY
         const dur = 900
         const t0 = performance.now()
         const tick = (now: number) => {
@@ -84,15 +87,15 @@ export function MatchReport({ className }: { className?: string }) {
           match_report.log
         </span>
         <span className="sl-mono flex items-center gap-2 text-[11px] text-[var(--sl-green)]">
-          <span className="sl-blink inline-block h-1.5 w-1.5 rounded-full bg-[var(--sl-green)]" />
-          LIVE
+          <span className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--sl-green)]" />
+          SAMPLE
         </span>
       </div>
       <div className="sl-mono space-y-2 px-5 py-4 text-[13px]">
         {ROWS.map((row, i) => {
           const shown = i < visibleRows
           const value =
-            row.label === "SIMILARITY" ? sim.toFixed(4) : row.value
+            row.label === "SIMILARITY" ? `${sim.toFixed(1)}%` : row.value
           return (
             <motion.div
               key={row.label}
