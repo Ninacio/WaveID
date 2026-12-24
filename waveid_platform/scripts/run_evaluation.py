@@ -15,11 +15,9 @@ from typing import Any
 from waveid_backend.config import (
     HOP_SECONDS,
     MAX_DURATION_SECONDS,
-    MIN_TRACK_SCORE,
     MODEL_VERSION,
     MONO,
     NORMALIZE,
-    QUERY_EMBEDDING_TOP_K,
     QUERY_TRACK_TOP_K,
     REFERENCE_DIR,
     SAMPLE_RATE,
@@ -29,13 +27,12 @@ from waveid_backend.services.audio_io import load_audio_from_bytes
 from waveid_backend.services.catalogue import (
     add_segments,
     add_track,
-    embedding_to_track_map,
     reset_state as reset_catalogue_state,
 )
 from waveid_backend.services.embedding import extract_embedding
+from waveid_backend.services.ranking import match_catalogue
 from waveid_backend.services.search import (
     add_reference_embeddings,
-    query_similar,
     reset_state as reset_search_state,
 )
 from waveid_backend.services.segmentation import segment_audio
@@ -105,48 +102,7 @@ def query_track_matches(
     else:
         segment_embeddings = [extract_embedding(waveform, sr, model_version=version)]
 
-    # Accumulate similarity scores per track across all query segments
-    track_scores: dict[str, dict[str, Any]] = {}
-    for segment_embedding in segment_embeddings:
-        segment_matches = query_similar(segment_embedding, top_k=QUERY_EMBEDDING_TOP_K)
-        id_map = embedding_to_track_map([match["id"] for match in segment_matches])
-        for match in segment_matches:
-            emb_id = match["id"]
-            score = float(match["score"])
-            meta = id_map.get(emb_id)
-            if meta is None:
-                continue
-            track_id = str(meta["track_id"])
-            # Sum scores so we can compute an average later
-            row = track_scores.setdefault(
-                track_id,
-                {
-                    "track_id": track_id,
-                    "filename": str(meta["filename"]),
-                    "score_sum": 0.0,
-                    "hits": 0,
-                },
-            )
-            row["score_sum"] = float(row["score_sum"]) + score
-            row["hits"] = int(row["hits"]) + 1
-
-    # Convert accumulated sums to average scores and filter out low-confidence matches
-    ranked_matches: list[dict[str, Any]] = []
-    for row in track_scores.values():
-        hits = int(row["hits"])
-        avg_score = float(row["score_sum"]) / max(hits, 1)
-        if avg_score < MIN_TRACK_SCORE:
-            continue  # below the minimum confidence threshold - skip
-        ranked_matches.append(
-            {
-                "track_id": str(row["track_id"]),
-                "filename": str(row["filename"]),
-                "score": avg_score,
-                "hits": hits,
-            }
-        )
-    ranked_matches.sort(key=lambda item: (float(item["score"]), int(item["hits"])), reverse=True)
-    return ranked_matches[:top_k]
+    return match_catalogue(segment_embeddings, top_k=top_k)
 
 
 def parse_transform(stem: str) -> tuple[str, str]:

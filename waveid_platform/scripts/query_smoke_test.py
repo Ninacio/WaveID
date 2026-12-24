@@ -13,11 +13,9 @@ from pathlib import Path
 from waveid_backend.config import (
     HOP_SECONDS,
     MAX_DURATION_SECONDS,
-    MIN_TRACK_SCORE,
     MODEL_VERSION,
     MONO,
     NORMALIZE,
-    QUERY_EMBEDDING_TOP_K,
     QUERY_TRACK_TOP_K,
     REFERENCE_DIR,
     SAMPLE_RATE,
@@ -27,11 +25,11 @@ from waveid_backend.services.audio_io import load_audio_from_bytes
 from waveid_backend.services.catalogue import (
     add_segments,
     add_track,
-    embedding_to_track_map,
     get_track,
 )
 from waveid_backend.services.embedding import extract_embedding
-from waveid_backend.services.search import add_reference_embeddings, query_similar
+from waveid_backend.services.ranking import match_catalogue
+from waveid_backend.services.search import add_reference_embeddings
 from waveid_backend.services.segmentation import segment_audio
 
 
@@ -89,38 +87,7 @@ def run_query(
     else:
         embeddings = [extract_embedding(waveform, sr)]
 
-    track_scores: dict[str, dict[str, float | int | str]] = {}
-    for embedding in embeddings:
-        segment_matches = query_similar(embedding, top_k=QUERY_EMBEDDING_TOP_K)
-        id_map = embedding_to_track_map([match["id"] for match in segment_matches])
-        for match in segment_matches:
-            meta = id_map.get(match["id"])
-            if meta is None:
-                continue
-            track_id = str(meta["track_id"])
-            row = track_scores.setdefault(
-                track_id,
-                {"track_id": track_id, "filename": str(meta["filename"]), "score_sum": 0.0, "hits": 0},
-            )
-            row["score_sum"] = float(row["score_sum"]) + float(match["score"])
-            row["hits"] = int(row["hits"]) + 1
-
-    ranked: list[dict[str, float | int | str]] = []
-    for row in track_scores.values():
-        hits = int(row["hits"])
-        score = float(row["score_sum"]) / max(hits, 1)
-        if score < MIN_TRACK_SCORE:
-            continue
-        ranked.append(
-            {
-                "track_id": str(row["track_id"]),
-                "filename": str(row["filename"]),
-                "score": score,
-                "hits": hits,
-            }
-        )
-    ranked.sort(key=lambda item: (float(item["score"]), int(item["hits"])), reverse=True)
-    return ranked[:top_k]
+    return match_catalogue(embeddings, top_k=top_k)
 
 
 def main() -> int:

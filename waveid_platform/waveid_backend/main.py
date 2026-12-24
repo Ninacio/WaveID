@@ -45,12 +45,10 @@ from .config import (
     HOP_SECONDS,
     MAX_DURATION_SECONDS,
     MAX_UPLOAD_MB,
-    MIN_TRACK_SCORE,
     MODEL_VERSION,
     MONO,
     NORMALIZE,
     QUERY_DIR,
-    QUERY_EMBEDDING_TOP_K,
     QUERY_TRACK_TOP_K,
     RATE_LIMIT_AUTH,
     RATE_LIMIT_DEFAULT,
@@ -70,14 +68,13 @@ from .services.catalogue import (
     add_segments,
     add_track,
     delete_track,
-    embedding_to_segment_map,
     embedding_to_track_map,
     get_track,
     list_tracks,
     reset_state as reset_catalogue,
     update_track_metadata,
 )
-from .services.confidence import aligned_segments, confidence_label as label_confidence
+from .services.confidence import confidence_label
 from .services.embedding import extract_embedding
 from .services.identify import (
     IdentifyResult,
@@ -86,6 +83,7 @@ from .services.identify import (
     save_upload_to_temp,
 )
 from .services.chromaprint_id import fpcalc_available
+from .services.ranking import match_catalogue
 from .services.search import add_reference_embeddings, query_similar
 from .services.search import remove_embeddings
 from .services.search import reset_state as reset_search
@@ -228,7 +226,8 @@ class QueryResponse(BaseModel):
     confidence_gap: float
     confidence_label: str
     query_duration: float = 0.0
-    # None when only one track matched, so there is no runner-up to compare with.
+    # Top match's similarity lead over the best other track (negative if it trails);
+    # None when the catalogue has no other track.
     similarity_gap: float | None = None
 
 
@@ -585,92 +584,12 @@ async def query_clip(
     query_embedding = np.mean(np.array(segment_embeddings, dtype=float), axis=0).tolist()
     query_duration = query_seg_times[-1][1] if query_seg_times else 0.0
 
-    track_scores: dict[str, dict] = {}
-    total_query_segments = max(len(segment_embeddings), 1)
-    for segment_idx, segment_embedding in enumerate(segment_embeddings):
-        segment_matches = query_similar(segment_embedding, top_k=QUERY_EMBEDDING_TOP_K)
-        seg_map = embedding_to_segment_map([match["id"] for match in segment_matches])
-        q_start, q_end = query_seg_times[segment_idx]
-        for match in segment_matches:
-            emb_id = match["id"]
-            score = float(match["score"])
-            meta = seg_map.get(emb_id)
-            if meta is None:
-                continue
-            track_id = str(meta["track_id"])
-            row = track_scores.setdefault(
-                track_id,
-                {
-                    "track_id": track_id,
-                    "filename": str(meta["filename"]),
-                    "score_sum": 0.0,
-                    "hits": 0,
-                    "matched_segments": set(),
-                    "alignments": {},
-                },
-            )
-            row["score_sum"] = float(row["score_sum"]) + score
-            row["hits"] = int(row["hits"]) + 1
-            row["matched_segments"].add(segment_idx)
-            # Keep only the best reference segment per query segment for this track.
-            existing = row["alignments"].get(segment_idx)
-            if existing is None or score > existing["score"]:
-                row["alignments"][segment_idx] = {
-                    "query_start": float(q_start),
-                    "query_end": float(q_end),
-                    "ref_start": float(meta["ref_start"]),
-                    "ref_end": float(meta["ref_end"]),
-                    "score": score,
-                }
-
-    ranked_rows: list[dict] = []
-    for row in track_scores.values():
-        hits = int(row["hits"])
-        avg_score = float(row["score_sum"]) / max(hits, 1)
-        if avg_score < MIN_TRACK_SCORE:
-            continue
-        matched_segments = row.get("matched_segments", set())
-        coverage = (
-            len(matched_segments) / total_query_segments
-            if isinstance(matched_segments, set)
-            else 0.0
-        )
-        density = hits / max(total_query_segments * QUERY_EMBEDDING_TOP_K, 1)
-        composite_score = (0.65 * avg_score) + (0.3 * coverage) + (0.05 * density)
-        alignments = sorted(
-            row.get("alignments", {}).values(),
-            key=lambda a: a["query_start"],
-        )
-        ranked_rows.append(
-            {
-                "track_id": str(row["track_id"]),
-                "filename": str(row["filename"]),
-                "similarity": avg_score,
-                "coverage": coverage,
-                "hits": hits,
-                "composite": composite_score,
-                "alignments": alignments,
-            }
-        )
-
-    ranked_rows.sort(
-        key=lambda item: (
-            float(item["composite"]),
-            float(item["similarity"]),
-            int(item["hits"]),
-        ),
-        reverse=True,
-    )
-    top_rows = ranked_rows[:QUERY_TRACK_TOP_K]
-
-    similarity_gap: float | None = None
-    if len(top_rows) >= 2:
-        similarity_gap = float(top_rows[0]["similarity"]) - float(top_rows[1]["similarity"])
+    top_rows = match_catalogue(segment_embeddings, top_k=QUERY_TRACK_TOP_K)
 
     if top_rows:
-        logits = np.array([float(item["composite"]) for item in top_rows], dtype=float)
+        logits = np.array([float(item["score"]) for item in top_rows], dtype=float)
         logits = logits - np.max(logits)
-        temperature = 0.035
+        temperature = 0.01  # blended scores sit close together
         probs = np.exp(logits / temperature)
         denom = float(np.sum(probs))
         confidences = probs / max(denom, 1e-12)
@@ -678,11 +597,8 @@ async def query_clip(
         confidences = np.array([], dtype=float)
 
     labels = [
-        label_confidence(
-            float(item["similarity"]),
-            aligned_segments(item["alignments"]),
-            total_query_segments,
-            is_only_candidate=len(ranked_rows) == 1,
+        confidence_label(
+            item["similarity"], item["margin"], item["hits"], len(segment_embeddings)
         )
         for item in top_rows
     ]
@@ -700,7 +616,16 @@ async def query_clip(
             similarity=float(item["similarity"]),
             coverage=float(item["coverage"]),
             hits=int(item["hits"]),
-            segments=[SegmentMatch(**a) for a in item.get("alignments", [])],
+            segments=[
+                SegmentMatch(
+                    query_start=float(query_seg_times[index][0]),
+                    query_end=float(query_seg_times[index][1]),
+                    ref_start=float(segment["start_time"]),
+                    ref_end=float(segment["end_time"]),
+                    score=score,
+                )
+                for index, segment, score in item["segments"]
+            ],
             match_strength=strengths[idx],
         )
         for idx, item in enumerate(top_rows)
@@ -725,7 +650,7 @@ async def query_clip(
         confidence_gap=confidence_gap,
         confidence_label=labels[0] if labels else "low",
         query_duration=float(query_duration),
-        similarity_gap=similarity_gap,
+        similarity_gap=top_rows[0]["margin"] if top_rows else None,
     )
 
 

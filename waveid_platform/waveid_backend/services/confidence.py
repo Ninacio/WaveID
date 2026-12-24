@@ -1,52 +1,44 @@
 """
 Decide how far to trust a match.
 
-Similarity alone cannot: unrelated songs often score above 0.95, and the gap to
-the runner-up is tiny even for correct matches. Timing is a better signal. In a
-real match the matched moments run in the same order as in the reference track,
-so (reference time - clip time) stays roughly constant; chance matches jump
-around.
+Similarity alone cannot: unrelated songs often score above 0.95. Two other signals
+help: how far the track leads every other track, and how many of the clip's
+segments, matched on their own, land where the best run says they should. A lead
+over a handful of tracks proves little, so "high" always needs the second signal.
 """
 
 from __future__ import annotations
 
-from typing import Iterable, Literal, Mapping
+from typing import Literal
 
 from ..config import (
-    ALIGNMENT_TOLERANCE_SECONDS,
+    ALIGNED_SIMILARITY,
     CONFIDENT_ALIGNMENT,
-    LONE_MATCH_SIMILARITY,
-    MIN_CONFIDENT_SIMILARITY,
+    CONFIDENT_LEAD,
+    LEAD_SIMILARITY,
+    MIN_LEAD_ALIGNMENT,
     PROBABLE_ALIGNMENT,
+    PROBABLE_LEAD,
 )
 
 ConfidenceLabel = Literal["high", "medium", "low"]
 
 
-def aligned_segments(alignments: Iterable[Mapping[str, float]]) -> int:
-    """Largest number of matched segments that agree on one time offset."""
-    offsets = [a["ref_start"] - a["query_start"] for a in alignments]
-    return max(
-        (
-            sum(abs(other - offset) <= ALIGNMENT_TOLERANCE_SECONDS for other in offsets)
-            for offset in offsets
-        ),
-        default=0,
-    )
-
-
 def confidence_label(
-    similarity: float, aligned: int, total_segments: int, is_only_candidate: bool
+    similarity: float, lead: float | None, aligned: int, total_segments: int
 ) -> ConfidenceLabel:
-    """Label the top match. Having no runner-up is not proof on its own."""
-    if similarity < MIN_CONFIDENT_SIMILARITY:
-        return "low"
+    """Label a match. ``lead`` is None when there is no other track to compare with."""
     share = aligned / max(total_segments, 1)
-    # Minimum counts stop very short clips from looking aligned by default.
-    if share >= CONFIDENT_ALIGNMENT and aligned >= 4:
+    lead = lead if lead is not None and similarity >= LEAD_SIMILARITY else 0.0
+    well_matched = similarity >= ALIGNED_SIMILARITY
+
+    # Minimum counts stop very short clips from looking aligned by chance.
+    if lead >= CONFIDENT_LEAD and share >= MIN_LEAD_ALIGNMENT and aligned >= 3:
         return "high"
-    if share >= PROBABLE_ALIGNMENT and aligned >= 3:
+    if well_matched and share >= CONFIDENT_ALIGNMENT and aligned >= 4:
+        return "high"
+    if lead >= PROBABLE_LEAD:
         return "medium"
-    if is_only_candidate and similarity >= LONE_MATCH_SIMILARITY:
+    if well_matched and share >= PROBABLE_ALIGNMENT and aligned >= 3:
         return "medium"
     return "low"

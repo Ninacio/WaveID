@@ -133,6 +133,13 @@ def remove_embeddings(embedding_ids: List[str]) -> int:
     return removed
 
 
+def get_embeddings(embedding_ids: List[str]) -> Dict[str, np.ndarray]:
+    """Return the stored embedding for each known identifier."""
+    _load_state()
+    wanted = set(embedding_ids)
+    return {i: vec for i, vec in zip(_identifiers, _embeddings) if i in wanted}
+
+
 def query_similar(query_embedding: list[float], top_k: int = 5) -> List[Dict[str, float]]:
     """
     Compares the query fingerprint against every stored reference fingerprint

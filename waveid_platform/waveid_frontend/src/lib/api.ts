@@ -92,7 +92,7 @@ export interface QueryResponse {
   confidence_gap: number
   confidence_label: "high" | "medium" | "low"
   query_duration: number
-  /** null when only one track matched (no runner-up to compare with) */
+  /** Lead over the best other track; negative if it trails, null if there is no other track */
   similarity_gap: number | null
 }
 

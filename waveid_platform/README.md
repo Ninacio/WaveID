@@ -140,7 +140,7 @@ curl -X POST "http://localhost:8000/ingest-track" \
 
 ### `POST /query`
 
-Identify an unknown audio clip. Upload a short clip; the server returns top-k matches ranked by a composite retrieval score (similarity + segment coverage + hit density).
+Identify an unknown audio clip. Upload a short clip; the server returns top-k matches ranked by how well the clip follows each track in time order, blended with a small nearest-neighbour score.
 
 **Example:**
 
@@ -171,11 +171,11 @@ curl -X POST "http://localhost:8000/query" \
 ```
 
 - `score`: Relative confidence over returned candidates (higher = stronger separation from alternatives, not a calibrated probability).
-- `similarity`: Mean cosine similarity across matched segments for that track.
-- `coverage`: Fraction of query segments that matched this track.
-- `hits`: Number of query segments that matched this track.
+- `similarity`: Mean cosine similarity along the best time-ordered run of segments in that track.
+- `coverage`: Fraction of query segments that line up in time with this track.
+- `hits`: Number of query segments that line up in time with this track.
 - `confidence_gap`: Difference between top-1 and top-2 confidence.
-- `confidence_label`: `high`, `medium`, or `low`, based on `similarity` and on whether the matched moments run in the same order as in the reference track.
+- `confidence_label`: `high`, `medium`, or `low`, based on how far the track leads every other track and how many segments line up in time.
 
 ---
 

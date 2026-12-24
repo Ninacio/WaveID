@@ -213,27 +213,18 @@ def embedding_to_track_map(embedding_ids: List[str]) -> Dict[str, Dict[str, obje
     return lookup
 
 
-def embedding_to_segment_map(
-    embedding_ids: List[str],
-) -> Dict[str, Dict[str, object]]:
-    """Map fingerprint IDs to their track and the reference segment timing.
-
-    Used to align query segments against the matched reference segments.
-    """
+def segments_by_track() -> Dict[str, List[Dict[str, object]]]:
+    """Every track's segments in time order."""
     _load_state()
-    lookup: Dict[str, Dict[str, object]] = {}
-    targets = set(embedding_ids)
-    if not targets:
-        return lookup
-    for segment in _segments.values():
-        emb_id = str(segment.get("embedding_id", ""))
-        if emb_id in targets:
-            track_id = str(segment["track_id"])
-            track = _tracks.get(track_id, {})
-            lookup[emb_id] = {
-                "track_id": track_id,
-                "filename": str(track.get("filename", "")),
-                "ref_start": float(segment.get("start_time", 0.0)),
-                "ref_end": float(segment.get("end_time", 0.0)),
-            }
-    return lookup
+    return {
+        track_id: sorted(
+            (_segments[s] for s in segment_ids if s in _segments),
+            key=lambda segment: float(segment.get("start_time", 0.0)),
+        )
+        for track_id, segment_ids in _track_segments.items()
+    }
+
+
+def track_filename(track_id: str) -> str:
+    _load_state()
+    return str(_tracks.get(track_id, {}).get("filename", ""))
