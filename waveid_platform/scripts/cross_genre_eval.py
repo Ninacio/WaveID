@@ -41,6 +41,12 @@ GENRES = [
 ]
 
 
+def genre_tracks(genre_dir: Path, limit: int) -> list[Path]:
+    """The first GTZAN songs of a genre. Altered copies kept in the same folder, such as
+    ``blues.00000_pitch4.wav``, are skipped: they would compete with their own original."""
+    return sorted(genre_dir.glob(f"{genre_dir.name}.[0-9][0-9][0-9][0-9][0-9].wav"))[:limit]
+
+
 # ── transform generation (mirrors evaluate_transformations.py) ──────────
 
 def _load_mono(path: Path, sr: int) -> tuple[np.ndarray, int]:
@@ -145,12 +151,18 @@ def _run(args: argparse.Namespace) -> int:
         if not genre_dir.exists():
             print(f"  WARNING: genre dir not found: {genre_dir}")
             continue
-        wavs = sorted(genre_dir.glob("*.wav"))[:args.tracks_per_genre]
+        wavs = genre_tracks(genre_dir, args.tracks_per_genre)
+        if len(wavs) < args.tracks_per_genre:
+            print(f"  WARNING: only {len(wavs)} of {args.tracks_per_genre} tracks found in {genre_dir}")
         for wav_path in wavs:
             track_id = ingest_reference(wav_path, model_version=model)
             track_map[track_id] = {"filename": wav_path.name, "genre": genre}
             total_ingested += 1
             print(f"  [{total_ingested}] {genre}/{wav_path.name} -> {track_id[:8]}")
+
+    if not total_ingested:
+        print(f"No WAV files found in: {gtzan}")
+        return 1
 
     print(f"\nIngested {total_ingested} tracks across {len(GENRES)} genres.\n")
 
@@ -170,7 +182,7 @@ def _run(args: argparse.Namespace) -> int:
             genre_dir = gtzan / genre
             if not genre_dir.exists():
                 continue
-            wavs = sorted(genre_dir.glob("*.wav"))[:args.tracks_per_genre]
+            wavs = genre_tracks(genre_dir, args.tracks_per_genre)
             for wav_path in wavs:
                 ref_index += 1
                 ref_meta = fname_to_meta[wav_path.name]
