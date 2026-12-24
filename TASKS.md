@@ -1,5 +1,7 @@
 # WaveID Task Board
 
+**Current work and priorities are in [NEXT_STEPS.md](NEXT_STEPS.md).** The board below is from the original project plan.
+
 This file mirrors a lightweight sprint board with clear task titles
 and time estimates. Will be updated as I plan each sprint.
 
