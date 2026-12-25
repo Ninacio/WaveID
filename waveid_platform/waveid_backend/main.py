@@ -14,6 +14,7 @@ Run this application with:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 from uuid import uuid4
@@ -40,6 +41,7 @@ from .config import (
     API_KEY_CONFIGURED,
     ACOUSTID_CONFIGURED,
     AUDIO_CHECK_TOP_K,
+    CONFIDENT_FIT,
     CORS_ORIGINS,
     DUPLICATE_SAMPLE_SEGMENTS,
     DUPLICATE_THRESHOLD,
@@ -65,7 +67,7 @@ from .middleware.frontend import FrontendMiddleware
 from .middleware.security_headers import SecurityHeadersMiddleware
 from .security.auth import verify_api_key_value
 from .security.validation import read_bounded_upload, validate_track_id, validate_upload
-from .services import landmarks
+from .services import landmarks, mix
 from .services.alignment import check_against_audio
 from .services.audio_io import load_audio_from_bytes
 from .services.catalogue import (
@@ -260,6 +262,26 @@ class QueryResponse(BaseModel):
     # Top match's similarity lead over the best other track (negative if it trails);
     # None when the catalogue has no other track.
     similarity_gap: float | None = None
+
+
+class MixSection(BaseModel):
+    """One stretch of the clip that comes from one track."""
+
+    track_id: str
+    filename: str
+    query_start: float
+    query_end: float
+    ref_start: float
+    ref_end: float
+    rate: float
+    semitones: int
+    fit: float
+    confidence_label: str
+
+
+class MixResponse(BaseModel):
+    query_duration: float
+    sections: list[MixSection]
 
 
 class AuthVerifyRequest(BaseModel):
@@ -723,6 +745,52 @@ async def query_clip(
         confidence_label=labels[0] if labels else "low",
         query_duration=float(query_duration),
         similarity_gap=top_rows[0]["margin"] if top_rows else None,
+    )
+
+
+@app.post("/query/mix", response_model=MixResponse)
+@limiter.limit(RATE_LIMIT_DEFAULT)
+async def query_mix(request: Request, file: UploadFile = File(...)) -> MixResponse:
+    """List every catalogue track heard in a clip, such as a DJ mix, and when."""
+    contents = await read_bounded_upload(file, MAX_UPLOAD_MB * 1024 * 1024)
+    safe_filename = validate_upload(file.filename or "", contents)
+    try:
+        waveform, sr = load_audio_from_bytes(
+            contents,
+            filename=safe_filename,
+            target_sr=SAMPLE_RATE,
+            mono=MONO,
+            normalize=NORMALIZE,
+            max_duration_seconds=MAX_DURATION_SECONDS,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    duration = float(waveform.size / sr)
+    answers = []
+    for begin, end in mix.windows(duration):
+        answers.append((begin, end, mix.identify(waveform[int(begin * sr) : int(end * sr)], sr)))
+        # A long mix takes a while: let other requests through between windows.
+        await asyncio.sleep(0)
+
+    names = {a["id"]: a["filename"] for _, _, a in answers if a}
+    return MixResponse(
+        query_duration=duration,
+        sections=[
+            MixSection(
+                track_id=s["reference_id"],
+                filename=names[s["reference_id"]],
+                query_start=s["query_begin"],
+                query_end=s["query_end"],
+                ref_start=max(0.0, s["reference_begin"]),
+                ref_end=max(0.0, s["reference_end"]),
+                rate=s["rate"],
+                semitones=s["semitones"],
+                fit=s["fit"],
+                confidence_label="high" if s["fit"] >= CONFIDENT_FIT else "medium",
+            )
+            for s in mix.merge_overlaps(mix.join(answers))
+        ],
     )
 
 

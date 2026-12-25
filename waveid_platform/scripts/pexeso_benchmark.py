@@ -39,15 +39,11 @@ from waveid_backend.config import (
     SAMPLE_RATE,
     SEGMENT_SECONDS,
 )
-from waveid_backend.services import alignment, landmarks
+from waveid_backend.services import alignment, landmarks, mix
 from waveid_backend.services.audio_io import load_audio_from_bytes
 from waveid_backend.services.embedding import extract_embedding
 from waveid_backend.services.ranking import rank_tracks
 from waveid_backend.services.segmentation import segment_audio
-
-WINDOW_SECONDS = 6.0
-WINDOW_HOP_SECONDS = 2.0
-JOIN_TOLERANCE_SECONDS = 1.5  # neighbouring windows must agree on the place this closely
 
 _references: dict[str, np.ndarray] = {}
 
@@ -122,11 +118,7 @@ def _run_query(job: tuple[Path, list[dict[str, str]]]) -> dict:
     began = time.perf_counter()
     app = _identify(waveform)
     app_seconds = time.perf_counter() - began
-    windows = []
-    last = max(0.0, total - WINDOW_SECONDS)
-    for begin in [*np.arange(0, last, WINDOW_HOP_SECONDS), last]:
-        end = min(begin + WINDOW_SECONDS, total)
-        windows.append((float(begin), float(end), _identify(cut(begin, end))))
+    windows = [(begin, end, _identify(cut(begin, end))) for begin, end in mix.windows(total)]
     answers = [
         (piece, _identify(cut(int(piece["query_begin"]), int(piece["query_end"]))))
         for piece in pieces
@@ -152,39 +144,13 @@ def _section(query: str, begin: float, end: float, answer: dict) -> dict:
     }
 
 
-def _join(query: str, windows: list, least_fit: float) -> list[dict]:
-    """Turn windows that fit into sections, joining those that continue each other."""
-    sections: list[dict] = []
-    for begin, end, answer in windows:
-        # Below "high", a standout counts too, as it does in the app.
-        standout = least_fit < CONFIDENT_FIT and answer.get("placed", False)
-        if answer["fit"] < least_fit and not standout:
-            continue
-        new = _section(query, begin, end, answer)
-        for old in reversed(sections):
-            if old["reference_id"] != new["reference_id"] or begin > old["query_end"]:
-                continue
-            # Where the earlier section would be in the track by now.
-            speed = (old["reference_end"] - old["reference_begin"]) / (
-                old["query_end"] - old["query_begin"]
-            )
-            expected = old["reference_begin"] + (begin - old["query_begin"]) * speed
-            if abs(expected - new["reference_begin"]) <= JOIN_TOLERANCE_SECONDS:
-                old["query_end"] = end
-                old["reference_end"] = new["reference_end"]
-                break
-        else:
-            sections.append(new)
-    return sections
-
-
 def _write_matches(path: Path, sections: list[dict], lengths: dict[str, float]) -> None:
     fields = [
         "reference_id", "query_id",
         "reference_begin", "reference_end", "query_begin", "query_end",
     ]  # fmt: skip
     with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         for section in sections:
             row = dict(section)
@@ -245,7 +211,11 @@ def main() -> int:
     ]
     _write_matches(args.output_dir / "matches_app.csv", app, lengths)
     for name, least_fit in (("high", CONFIDENT_FIT), ("medium", PLACED_FIT)):
-        sections = [s for r in results for s in _join(r["id"], r["windows"], least_fit)]
+        sections = [
+                {"query_id": r["id"], **s}
+                for r in results
+                for s in mix.join(r["windows"], least_fit)
+            ]
         _write_matches(args.output_dir / f"matches_scan_{name}.csv", sections, lengths)
 
     rows = []

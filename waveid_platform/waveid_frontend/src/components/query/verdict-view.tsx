@@ -5,6 +5,8 @@ import { Link } from "react-router-dom"
 import type { QueryResponse } from "@/lib/api"
 import { headline, reasons, startTimes } from "@/lib/verdict"
 import { ComparePlayer } from "@/components/query/compare-player"
+import { MixSongs } from "@/components/query/mix-songs"
+import { useMixScan } from "@/lib/mix-scan"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
@@ -34,6 +36,13 @@ export function VerdictView({
   }, [result])
 
   const [top, ...others] = result.matches
+  const scan = useMixScan(file, result.query_duration)
+  // A clip holding several songs has no single verdict: the list is the answer.
+  const songs = new Set(scan.data?.sections.map((s) => s.track_id)).size
+  const isMix = songs >= 2
+  // Until the scan ends, a weak verdict on the whole clip would only mislead.
+  const listening = scan.isFetching && !scan.data && result.confidence_label !== "high"
+  const noVerdict = isMix || listening
   const level = LEVEL[result.confidence_label] ?? LEVEL.low
   const times = top ? startTimes(top) : []
   const where = times.length > 0 && (
@@ -66,7 +75,7 @@ export function VerdictView({
       </div>
 
       <div className="space-y-3 pt-8 pb-8 sm:pt-11">
-        {top && (
+        {top && !noVerdict && (
           <div className={cn("flex items-center gap-2.5 font-medium", level.tone)}>
             <span className="flex gap-[3px]" aria-hidden="true">
               {[1, 2, 3].map((bar) => (
@@ -84,10 +93,20 @@ export function VerdictView({
           tabIndex={-1}
           className="text-4xl leading-[1.05] font-semibold tracking-tight text-balance outline-none sm:text-6xl"
         >
-          {top ? headline(result.confidence_label) : "No match found"}
+          {isMix
+            ? `${songs} songs found`
+            : listening
+              ? "Listening for songs"
+              : top
+              ? headline(result.confidence_label)
+              : "No match found"}
         </h1>
         <p className="max-w-[65ch] text-lg text-muted-foreground">
-          {!top ? (
+          {isMix ? (
+            "Your clip holds parts of several tracks in your catalogue, listed in the order you hear them."
+          ) : listening ? (
+            "The clip as a whole doesn't settle on one track, so it's being checked part by part."
+          ) : !top ? (
             "Nothing in your catalogue resembles this clip. Add the original track to the catalogue, or search global databases."
           ) : result.confidence_label === "high" ? (
             <>
@@ -105,7 +124,7 @@ export function VerdictView({
             <>The closest track is {track}, but there isn&apos;t enough to say it&apos;s the same song.</>
           )}
         </p>
-        {(!top || result.confidence_label === "low") && (
+        {!noVerdict && (!top || result.confidence_label === "low") && (
           <Button variant="outline" className="mt-2" onClick={onSearchGlobal}>
             <Globe />
             Search global databases
@@ -113,7 +132,9 @@ export function VerdictView({
         )}
       </div>
 
-      {top && (
+      {scan.fetchStatus !== "idle" || scan.data || scan.isError ? <MixSongs scan={scan} /> : null}
+
+      {top && !noVerdict && (
         <>
           <ComparePlayer file={file} match={top} tone={level.tone} legend={level.legend} />
           <dl className="grid gap-x-9 gap-y-5 pt-7 sm:grid-cols-3">
@@ -127,7 +148,7 @@ export function VerdictView({
         </>
       )}
 
-      {others.length > 0 && (
+      {others.length > 0 && !noVerdict && (
         <section className="mt-9 border-t border-border pt-5">
           <h2 className="text-sm font-medium">Next closest tracks</h2>
           <ul className="mt-2 divide-y divide-border">

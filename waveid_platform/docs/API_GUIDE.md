@@ -122,6 +122,7 @@ All routes are defined in `waveid_backend/main.py`.
 | `POST` | `/auth/verify` | Validate an API key | No (but server must have key configured) |
 | `POST` | `/ingest-track` | Upload and index a reference track | Only if `WAVEID_REQUIRE_API_KEY=true` |
 | `POST` | `/query` | Identify an unknown audio clip | No |
+| `POST` | `/query/mix` | List every catalogue track heard in a clip, with times | No |
 | `POST` | `/identify` | Look up a full track or SoundCloud link in global databases | No |
 | `GET` | `/identify/status` | Whether global identification is set up | No |
 | `GET` | `/catalogue` | List all indexed tracks | No |
@@ -279,6 +280,7 @@ Steps: wrap file in `FormData` → `POST /query` → optional API key → parse 
 | `getTrack(id)` | `GET /catalogue/{id}` |
 | `getTrackAudioUrl(id)` | URL for `GET /catalogue/{id}/audio` |
 | `queryClip(file)` | `POST /query` |
+| `queryMix(file)` | `POST /query/mix` |
 | `identifyAudioFile(file)` | `POST /identify` |
 | `identifySoundCloudUrl(url)` | `POST /identify` |
 | `getIdentifyStatus()` | `GET /identify/status` |

@@ -110,6 +110,24 @@ export interface QueryResponse {
   similarity_gap: number | null
 }
 
+export interface MixSection {
+  track_id: string
+  filename: string
+  query_start: number
+  query_end: number
+  ref_start: number
+  ref_end: number
+  rate: number
+  semitones: number
+  fit: number
+  confidence_label: "high" | "medium"
+}
+
+export interface MixResponse {
+  query_duration: number
+  sections: MixSection[]
+}
+
 export interface DuplicateInfo {
   track_id: string
   filename: string
@@ -182,6 +200,18 @@ export async function queryClip(file: File): Promise<QueryResponse> {
   form.append("file", file)
   return handle(
     await fetch(`${API_BASE}/query`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: form,
+    })
+  )
+}
+
+export async function queryMix(file: File): Promise<MixResponse> {
+  const form = new FormData()
+  form.append("file", file)
+  return handle(
+    await fetch(`${API_BASE}/query/mix`, {
       method: "POST",
       headers: authHeaders(),
       body: form,

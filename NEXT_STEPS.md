@@ -76,11 +76,18 @@ in noise, so measure what retraining would add before doing it.
 compare with the current model before replacing it. Confidence settings need checking again
 after any model change.
 
-## 3. Find every song in a mix
+## 3. Find every song in a mix (done)
 
-The app names one song per clip. `scripts/pexeso_benchmark.py` already has a working
-version that scans short windows and joins them (`_join`). Move it into the backend and
-show a list of songs with times on the results page.
+`services/mix.py` identifies 6 s windows every 2 s and joins them into sections.
+`POST /query/mix` returns them, and the results page lists them for clips of 20 s or more.
+`scripts/pexeso_benchmark.py` uses the same joining, so its "scan" figures above describe it.
+
+On six mixes built from development-set clips (11 minutes, some crossfaded) it found 47 of
+48 catalogue songs, named no wrong ones and was typically within 1 s of where each began.
+
+- It takes about 11 s per minute of audio, one window after another.
+- Sections of different songs can overlap by a few seconds where one song turns into the
+  next.
 
 ## 4. Later
 
