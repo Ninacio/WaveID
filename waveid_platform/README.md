@@ -353,6 +353,16 @@ python -m pytest tests
 
 The tests replace AcoustID, MusicBrainz and SoundCloud with stand-ins, so they need no keys or network. The two that fingerprint audio are skipped if `fpcalc` is missing.
 
+## Large Catalogues
+
+Time uploads and queries on catalogues of generated tracks, without touching the app's own one:
+
+```bash
+python -m scripts.scale_benchmark --cache /path/outside/the/repo --sizes 1000 10000
+```
+
+The first run makes the tracks, which takes several minutes and about 10 GB in the cache folder.
+
 ## Transformation Generator (Evaluation Prep)
 
 Generate transformed variants (pitch, tempo, noise, crop) from one clip:
