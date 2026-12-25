@@ -151,11 +151,14 @@ def _heard(clip: np.ndarray) -> float:
     return float(spectra.any(axis=0).sum()) * alignment._HOP / SAMPLE_RATE
 
 
-def measure(music: Path, output: Path, workers: int, absent: int, present: int) -> None:
+def measure(music: Path, output: Path, workers: int, absent: int, present: int, held: int) -> None:
     songs = sorted(music.rglob("*.mp3"))
     random.Random(5).shuffle(songs)
     songs = songs[1::2]  # the half the cut-offs were not fitted on
-    inside, outside = songs[:100], songs[100:]
+    inside, outside = songs[:held], songs[held:]
+    needed = max(sum(n * -(-length // 30) for length, n in kinds) for kinds in CATALOGUES.values())
+    if held < needed:
+        print(f"Songs under {needed * 30 // held} s on average would be used twice: raise --inside.")
     with open(output, "w") as out:
         for catalogue, kinds in CATALOGUES.items():
             with tempfile.TemporaryDirectory() as folder:
@@ -232,6 +235,8 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--absent", type=int, default=ABSENT)
     parser.add_argument("--present", type=int, default=PRESENT)
+    parser.add_argument("--inside", type=int, default=100,
+                        help="Songs the catalogues are built from. Use 500 for 30 s songs.")  # fmt: skip
     parser.add_argument("--report", type=Path, help="Replay the rules over a saved file.")
     parser.add_argument("--flat", action="store_true", help="Report with the same cut-offs for all.")
     args = parser.parse_args()
@@ -240,7 +245,7 @@ def main() -> None:
     elif args.devset:
         measure_devset(args.devset, args.output, min(args.workers, 6))
     else:
-        measure(args.music, args.output, min(args.workers, 6), args.absent, args.present)
+        measure(args.music, args.output, min(args.workers, 6), args.absent, args.present, args.inside)
 
 
 if __name__ == "__main__":
