@@ -92,7 +92,7 @@ from .services.identify import (
 from .services.chromaprint_id import fpcalc_available
 from .services.integrity import damaged_tracks
 from .services.ranking import match_catalogue
-from .services.search import add_reference_embeddings, query_similar
+from .services.search import add_reference_embeddings, query_similar_many
 from .services.search import remove_embeddings
 from .services.search import reset_state as reset_search
 from .services.segmentation import segment_audio
@@ -428,12 +428,9 @@ def _detect_duplicate(
         sampled = segment_embeddings
 
     scores: dict[str, dict[str, float | int | str]] = {}
-    for emb in sampled:
-        matches = query_similar(emb, top_k=1)
-        if not matches:
-            continue
-        id_map = embedding_to_track_map([m["id"] for m in matches])
-        best = matches[0]
+    closest = [matches[0] for matches in query_similar_many(sampled, top_k=1) if matches]
+    id_map = embedding_to_track_map([best["id"] for best in closest])
+    for best in closest:
         meta = id_map.get(best["id"])
         if meta is None:
             continue

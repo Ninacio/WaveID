@@ -14,8 +14,8 @@ The search state is stored in the module-level lists ``_embeddings``
 and ``_identifiers``. Each embedding corresponds to a track or
 segment identifier. Each added embedding gets a random identifier that
 is never used again, even after it is removed. When query_similar
-is called, cosine similarity scores are computed against all stored
-embeddings and the top_k results are returned.
+is called, the query is compared with all stored embeddings and the top_k
+results are returned.
 """
 
 from __future__ import annotations
@@ -33,6 +33,8 @@ from ..config import INDEX_DIR
 # Global in-memory store for embeddings and their identifiers
 _embeddings: List[np.ndarray] = []
 _identifiers: List[str] = []
+# The embeddings stacked into one array and their lengths, until they next change.
+_stack: tuple[np.ndarray, np.ndarray] | None = None
 _loaded = False
 _EMBEDDINGS_PATH = INDEX_DIR / "embeddings.npy"
 _IDS_PATH = INDEX_DIR / "embedding_ids.json"
@@ -40,10 +42,10 @@ _IDS_PATH = INDEX_DIR / "embedding_ids.json"
 
 def _load_state() -> None:
     """Load up thefingerprints from disk into memory if not already loaded."""
-    global _embeddings, _identifiers, _loaded
+    global _embeddings, _identifiers, _stack, _loaded
     if _loaded:
         return  # already loaded - nothing to do
-    _loaded = True
+    _loaded, _stack = True, None
     if _EMBEDDINGS_PATH.exists() and _IDS_PATH.exists():
         array = np.load(_EMBEDDINGS_PATH)
         if array.ndim == 1:
@@ -52,10 +54,19 @@ def _load_state() -> None:
         _identifiers = json.loads(_IDS_PATH.read_text(encoding="utf-8"))
 
 
+def _stacked() -> tuple[np.ndarray, np.ndarray]:
+    global _embeddings, _stack
+    if _stack is None:
+        matrix = np.vstack(_embeddings)
+        _embeddings = list(matrix)  # views, so the vectors are only held once
+        _stack = matrix, np.linalg.norm(matrix, axis=1) + 1e-9
+    return _stack
+
+
 def _save_state() -> None:
     INDEX_DIR.mkdir(parents=True, exist_ok=True)
     if _embeddings:
-        matrix = np.vstack(_embeddings)
+        matrix, _ = _stacked()
         np.save(_EMBEDDINGS_PATH, matrix)
         _IDS_PATH.write_text(
             json.dumps(_identifiers, indent=2), encoding="utf-8"
@@ -69,9 +80,10 @@ def _save_state() -> None:
 
 def reset_state(persist: bool = False) -> None:
     """Reset search state for isolated evaluation runs."""
-    global _embeddings, _identifiers, _loaded
+    global _embeddings, _identifiers, _stack, _loaded
     _embeddings = []
     _identifiers = []
+    _stack = None
     _loaded = True
     if persist:
         _save_state()
@@ -89,6 +101,7 @@ def add_reference_embeddings(
     Returns:
         List of embedding identifiers stored in the index.
     """
+    global _stack
     _load_state()
     if embedding_ids is not None and len(embedding_ids) != len(embeddings):
         raise ValueError("embedding_ids must match embeddings length.")
@@ -104,6 +117,7 @@ def add_reference_embeddings(
             embedding_id = embedding_ids[idx]
         _identifiers.append(embedding_id)
         new_ids.append(embedding_id)
+    _stack = None
     _save_state()
     return new_ids
 
@@ -113,7 +127,7 @@ def remove_embeddings(embedding_ids: List[str]) -> int:
 
     Returns the number of embeddings removed.
     """
-    global _embeddings, _identifiers
+    global _embeddings, _identifiers, _stack
     _load_state()
     targets = set(embedding_ids)
     if not targets:
@@ -131,6 +145,7 @@ def remove_embeddings(embedding_ids: List[str]) -> int:
 
     _embeddings = kept_embeddings
     _identifiers = kept_identifiers
+    _stack = None
     _save_state()
     return removed
 
@@ -160,20 +175,37 @@ def query_similar(query_embedding: list[float], top_k: int = 5) -> List[Dict[str
     Returns:
         List of matches with identifier and similarity score (highest first).
     """
+    return query_similar_many([query_embedding], top_k)[0]
+
+
+def query_similar_many(
+    query_embeddings: List[list[float]], top_k: int = 5
+) -> List[List[Dict[str, float]]]:
+    """``query_similar`` for several fingerprints at once, which is much quicker."""
     _load_state()
-    if not _embeddings:
-        return []  # no reference tracks have been ingested yet
-    query_vec = np.array(query_embedding, dtype=float)
-    # Normalise the query so comparisons are based on direction, not magnitude.
-    # The small offset (1e-9) prevents division by zero if the vector is all zeros.
-    q_norm = np.linalg.norm(query_vec) + 1e-9
-    scores = []
-    for vec, ident in zip(_embeddings, _identifiers):
-        v_norm = np.linalg.norm(vec) + 1e-9
-        # Cosine similarity: 1.0 = identical direction, 0.0 = completely unrelated
-        score = float(np.dot(query_vec, vec) / (q_norm * v_norm))
-        scores.append((ident, score))
-    # Put the best match first
-    scores.sort(key=lambda x: x[1], reverse=True)
-    matches = [{"id": ident, "score": score} for ident, score in scores[:top_k]]
-    return matches
+    if not _embeddings or not query_embeddings:
+        return [[] for _ in query_embeddings]  # no reference tracks have been ingested yet
+    matrix, norms = _stacked()
+    queries = np.array(query_embeddings, dtype=float)
+    # One matrix product finds the closest few. Its rounding can differ in the last
+    # digits from comparing one pair at a time, so those few are then scored that way.
+    rough = matrix @ queries.T
+    rough /= norms[:, None] * (np.linalg.norm(queries, axis=1) + 1e-9)
+    last = max(len(matrix) - top_k, 0)
+    results = []
+    for query_vec, column in zip(queries, rough.T):
+        cutoff = np.partition(column, last)[last] - 1e-9
+        # Normalise the query so comparisons are based on direction, not magnitude.
+        # The small offset (1e-9) prevents division by zero if the vector is all zeros.
+        q_norm = np.linalg.norm(query_vec) + 1e-9
+        scores = []
+        for i in np.flatnonzero(~(column < cutoff)):
+            vec = _embeddings[i]
+            v_norm = np.linalg.norm(vec) + 1e-9
+            # Cosine similarity: 1.0 = identical direction, 0.0 = completely unrelated
+            score = float(np.dot(query_vec, vec) / (q_norm * v_norm))
+            scores.append((_identifiers[i], score))
+        # Put the best match first
+        scores.sort(key=lambda x: x[1], reverse=True)
+        results.append([{"id": ident, "score": score} for ident, score in scores[:top_k]])
+    return results
