@@ -159,7 +159,9 @@ curl "http://localhost:8000/health"
 
 ### `POST /ingest-track`
 
-Ingest a reference track. Upload an audio file (WAV, MP3, or AU). The file is segmented, embedded, and added to the catalogue. Max file size: 50 MB; max duration: 10 minutes.
+Ingest a reference track. Upload an audio file (WAV, MP3, or AU). The file is segmented, embedded, and added to the catalogue. Max file size: 150 MB; max duration: 60 minutes. An hour of MP3 fits at up to 320 kbit/s; an hour of CD-quality WAV does not, so convert it first.
+
+Adding an hour-long track took about half a minute and up to 2.5 GB of memory on a 4-core machine, and the server answers nothing else meanwhile. Each query that compares a clip with such a track takes several seconds, and the list of songs in a mix takes far longer. To change the limits, see `.env.example`.
 
 **Example:**
 
@@ -184,7 +186,7 @@ curl -X POST "http://localhost:8000/ingest-track" \
 
 ### `POST /query`
 
-Identify an unknown audio clip. Upload a short clip; the server returns top-k matches ranked by how well the clip follows each track in time order, blended with a small nearest-neighbour score.
+Identify an unknown audio clip. Max file size: 50 MB; max duration: 10 minutes (the same for `/query/mix`). Upload a short clip; the server returns top-k matches ranked by how well the clip follows each track in time order, blended with a small nearest-neighbour score.
 
 **Example:**
 
@@ -297,6 +299,16 @@ curl "http://localhost:8000/catalogue/abc123-def456-..."
     }
   ]
 }
+```
+
+---
+
+### `GET /catalogue/{track_id}/audio`
+
+The track's stored audio file. With `start` and `duration` (seconds), only that stretch, as WAV:
+
+```bash
+curl -o part.wav "http://localhost:8000/catalogue/abc123-def456-.../audio?start=3500&duration=10"
 ```
 
 ---

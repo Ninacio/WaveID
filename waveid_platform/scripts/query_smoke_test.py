@@ -14,6 +14,7 @@ from waveid_backend.config import (
     AUDIO_CHECK_TOP_K,
     HOP_SECONDS,
     MAX_DURATION_SECONDS,
+    MAX_REFERENCE_SECONDS,
     MODEL_VERSION,
     MONO,
     NORMALIZE,
@@ -45,7 +46,7 @@ def ingest_reference(path: Path) -> str:
         target_sr=SAMPLE_RATE,
         mono=MONO,
         normalize=NORMALIZE,
-        max_duration_seconds=MAX_DURATION_SECONDS,
+        max_duration_seconds=MAX_REFERENCE_SECONDS,
     )
     duration_seconds = float(waveform.size / sr) if sr else 0.0
     track_id = add_track(path.name, duration_seconds, sr, MODEL_VERSION)

@@ -191,8 +191,13 @@ export async function getTrack(trackId: string): Promise<TrackDetail> {
   return handle(await fetch(`${API_BASE}/catalogue/${trackId}`))
 }
 
-export function getTrackAudioUrl(trackId: string): string {
-  return `${API_BASE}/catalogue/${trackId}/audio`
+/** The `duration` seconds of a track's audio from `start`, as WAV. */
+export function getTrackAudioUrl(
+  trackId: string,
+  start: number,
+  duration: number
+): string {
+  return `${API_BASE}/catalogue/${trackId}/audio?start=${start}&duration=${duration}`
 }
 
 export async function queryClip(file: File): Promise<QueryResponse> {
