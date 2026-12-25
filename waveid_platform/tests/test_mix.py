@@ -82,6 +82,16 @@ class MixTest(unittest.TestCase):
         # Once "a" stops fitting, every window is searched.
         self.assertEqual(len(searched), 1 + len(answers) - len(followed))
 
+    def test_following_holds_a_nearly_silent_window_to_a_higher_fit(self) -> None:
+        song = _noise(1)
+        with _stored({"a": song}):
+            whole = alignment.follow("a", song[: 6 * _SR], _SR, 0.0, 1.0, 0)
+            piece = np.zeros(6 * _SR, np.float32)
+            piece[: _SR // 2] = song[: _SR // 2]
+            brief = alignment.follow("a", piece, _SR, 0.0, 1.0, 0)
+        self.assertEqual(whole.confident_fit, alignment.CONFIDENT_FIT)
+        self.assertGreater(brief.confident_fit, alignment.CONFIDENT_FIT)
+
 
 @contextmanager
 def _stored(songs: dict[str, np.ndarray]):

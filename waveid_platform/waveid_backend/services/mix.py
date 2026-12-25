@@ -73,7 +73,7 @@ def _carry_on(before: tuple[float, dict], begin: float, piece: np.ndarray, sr: i
     earlier, answer = before
     start = answer["start"] + (begin - earlier) * answer["rate"]
     found = follow(answer["id"], piece, sr, start, answer["rate"], answer["semitones"])
-    if not found or found.score < CONFIDENT_FIT:
+    if not found or found.score < found.confident_fit:
         return None
     return {**answer, "fit": found.score, "placed": True, "start": found.start, "rate": found.rate}
 
