@@ -108,8 +108,9 @@ from 600 generated songs (`scripts/synthetic_songs.py`), ten mixes a set, 4 core
 - Speed changes beyond 0.80-1.25 (2 of 8 such pieces found).
 - Short clips against long tracks still match falsely about 1-2% of the time (1 to 3 s
   against five and ten-minute tracks). A higher `SHORT_FIT` lowers that for 1 and 2 s and
-  loses more right answers, mostly on 1 s clips. The figures behind it come from free game music, not FMA: repeat
-  them with `python -m scripts.fit_by_length` and `python -m scripts.false_matches`.
+  loses more right answers, mostly on 1 s clips. The cut-offs were fitted on free game
+  music and checked on FMA small: repeat with `python -m scripts.fit_by_length` and
+  `python -m scripts.false_matches`.
 - Catalogues of thousands of songs. With 10,000 generated 30 s tracks on 4 cores
   (`python -m scripts.scale_benchmark`), an upload takes 2.4 s and a query 1.4 s:
   - 1 s of the query ranks every track's fingerprints, one track at a time.

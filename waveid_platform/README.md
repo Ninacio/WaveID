@@ -448,7 +448,7 @@ python -m scripts.false_matches --music "../datasets/fma/fma_small" --output que
 python -m scripts.false_matches --report queries.jsonl
 ```
 
-FMA small's songs are only 30 s long, so give the second script `--inside 500` with it. `--report` with `--flat` shows what the same queries got with one cut-off for every length. Both runs take a few hours. `python -m scripts.false_matches --devset "../datasets/shortlist_dev" --output dev.jsonl` asks the development set's clips instead.
+FMA small's songs are only 30 s long, so give the second script `--inside 550` with it. `--report` with `--flat` shows what the same queries got with one cut-off for every length. Both runs take a few hours. `python -m scripts.false_matches --devset "../datasets/shortlist_dev" --output dev.jsonl` asks the development set's clips instead.
 
 ## Pex Open Benchmark
 

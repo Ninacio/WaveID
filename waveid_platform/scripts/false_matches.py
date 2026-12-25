@@ -156,7 +156,7 @@ def measure(music: Path, output: Path, workers: int, absent: int, present: int, 
     random.Random(5).shuffle(songs)
     songs = songs[1::2]  # the half the cut-offs were not fitted on
     inside, outside = songs[:held], songs[held:]
-    needed = max(sum(n * -(-length // 30) for length, n in kinds) for kinds in CATALOGUES.values())
+    needed = max(sum(n * (length // 30 + 1) for length, n in kinds) for kinds in CATALOGUES.values())
     if held < needed:
         print(f"Songs under {needed * 30 // held} s on average would be used twice: raise --inside.")
     with open(output, "w") as out:
@@ -236,7 +236,7 @@ def main() -> None:
     parser.add_argument("--absent", type=int, default=ABSENT)
     parser.add_argument("--present", type=int, default=PRESENT)
     parser.add_argument("--inside", type=int, default=100,
-                        help="Songs the catalogues are built from. Use 500 for 30 s songs.")  # fmt: skip
+                        help="Songs the catalogues are built from. Use 550 for 30 s songs.")  # fmt: skip
     parser.add_argument("--report", type=Path, help="Replay the rules over a saved file.")
     parser.add_argument("--flat", action="store_true", help="Report with the same cut-offs for all.")
     args = parser.parse_args()
