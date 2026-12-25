@@ -26,7 +26,6 @@ from waveid_backend.config import (
     MONO,
     NORMALIZE,
     PEAK_NOMINEES,
-    PLACED_FIT,
     QUERY_TRACK_TOP_K,
     SAMPLE_RATE,
     SEGMENT_SECONDS,
@@ -165,13 +164,14 @@ def query_track(
             top["hits"],
             len(segment_embeddings),
             fit=found.score if found else None,
+            standout=bool(found and found.standout),
         )
     return QueryResult(
         ranked=shown(rows),
         checked=shown(checked),
         fit=found.score if found else None,
         label=label,
-        start=found.start if found and found.score >= PLACED_FIT else None,
+        start=found.start if found and found.placed else None,
     )
 
 

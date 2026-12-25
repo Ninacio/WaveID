@@ -12,13 +12,15 @@ Paths are relative to `waveid_platform/` unless they start with `datasets/`.
 3. `services/alignment.py` compares the top five and the nominees with the clip's real
    audio (`check_against_audio`). How well the clip fits decides the winner, the start
    time and the confidence label. A fit of 0.55 or more is "high" and 0.45 or more is
-   "medium".
+   "medium". A lower fit is also "medium" if it reaches 0.3, is twice every other track's
+   and at least four others were compared, which rescues noisy clips.
 
 The API and the evaluation scripts share this code.
 
 ## Final score: benchmark version 2
 
-Version 2 small sets, scored once on 25 December 2026 with nothing tuned on them.
+Version 2 small sets, scored once on 25 December 2026 with nothing tuned on them. These
+figures are from before the rule for low fits that stand out.
 
 | Level | Pieces | Right song compared with the audio | Right song named | Found by scanning |
 | --- | ---: | ---: | ---: | ---: |
@@ -39,9 +41,9 @@ Version 1, small sets, 100 altered pieces per level. Nothing was tuned on them.
 
 | Level | Right song compared with the audio | Right song named | Before the peaks | Found by scanning |
 | --- | ---: | ---: | ---: | ---: |
-| Easy | 100% (was 77%) | 99% | 76% | 99% (was 85%) |
-| Medium | 100% (was 69%) | 96% | 68% | 96% (was 77%) |
-| Hard | 94% (was 47%) | 79% | 46% | 81% (was 54%) |
+| Easy | 100% (was 77%) | 100% | 76% | 99% (was 85%) |
+| Medium | 100% (was 69%) | 97% | 68% | 96% (was 77%) |
+| Hard | 94% (was 47%) | 85% | 46% | 81% (was 54%) |
 
 - "High" confidence was right for 251 of 252 pieces.
 - Scanning along the whole query (`matches_scan_high.csv`) named no wrong songs.
@@ -62,8 +64,12 @@ On `datasets/shortlist_dev` (599 songs, 598 altered clips) the right song was na
 
 ## 2. Retrain with more noise
 
-The shortlist now holds the right song even in noise, so first see whether the audio
-check can be made to cope with noise better: that is where the misses are.
+The audio check no longer drops a noisy clip for fitting under 0.45 when its track
+stands out. On `datasets/shortlist_dev` that took the share named right from 97.3% to
+99.2%, with no wrong "high" or "medium" and no missing song accepted. Comparing only the
+peaks of each band widened the gap between right and wrong songs a little, but would
+move every threshold, so it was not used. The shortlist and the audio check now do well
+in noise, so measure what retraining would add before doing it.
 
 `scripts/create_contrastive_data.py` only adds noise at 15 dB. Pex's hard set goes down to
 0 dB. Use a range of levels and kinds (white, pink, pulsating, crowds and streets), then
@@ -79,6 +85,9 @@ show a list of songs with times on the results page.
 ## 4. Later
 
 - Speed changes beyond 0.80-1.25 (2 of 8 such pieces found).
+- Very short clips against long tracks: with 2 s clips and five-minute tracks that did
+  not hold them, about 2% of queries got "medium" or better. The 0.45 cut-off does this,
+  not the rule for low fits.
 - Catalogues of thousands of songs: every fingerprint is compared today, and
   `landmarks.npz` is rewritten whole on each upload (14 MB for 599 short songs).
 - Songs longer than 10 minutes are rejected (`MAX_DURATION_SECONDS`).
@@ -92,7 +101,8 @@ python -m scripts.pexeso_benchmark --data "../datasets/pexafb/hard_small/pexafb_
 
 About 10 minutes per level. Results so far are in `datasets/pexafb/results/`: `pieces.csv`
 has one row per altered piece. The `_peaks` folders
-(version 1) and `v2_*` folders (version 2) are the current results. Version 2 is now used
+(version 1, before the rule for low fits), `_standout` folders (version 1, current) and
+`v2_*` folders (version 2) hold the latest results. Version 2 is now used
 up as an unseen test: don't tune on it either. The `datasets/` folder is not in git, so a fresh copy of
 this repository has to download the data again (see `waveid_platform/README.md`).
 

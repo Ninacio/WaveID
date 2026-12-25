@@ -81,6 +81,12 @@ ALIGNED_SIMILARITY = float(os.getenv("WAVEID_ALIGNED_SIMILARITY", "0.95"))
 # Fit needed to report a time and call a match at least "medium", then "high".
 PLACED_FIT = float(os.getenv("WAVEID_PLACED_FIT", "0.45"))
 CONFIDENT_FIT = float(os.getenv("WAVEID_CONFIDENT_FIT", "0.55"))
+# Noise can pull the right track's fit below PLACED_FIT. It still counts, as "medium",
+# if it reaches this, is this many times every other track's fit, and there are enough
+# others to judge that by.
+STANDOUT_FIT = float(os.getenv("WAVEID_STANDOUT_FIT", "0.3"))
+STANDOUT_RATIO = float(os.getenv("WAVEID_STANDOUT_RATIO", "2.0"))
+STANDOUT_OTHERS = int(os.getenv("WAVEID_STANDOUT_OTHERS", "4"))
 # How many of the best-ranked tracks to compare with the clip. On 155 songs, 5 put
 # the right one first for 84% of altered clips, against 74% for 1 and 90% for 10.
 AUDIO_CHECK_TOP_K = int(os.getenv("WAVEID_AUDIO_CHECK_TOP_K", "5"))

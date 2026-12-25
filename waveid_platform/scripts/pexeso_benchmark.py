@@ -107,7 +107,7 @@ def _identify(waveform: np.ndarray) -> dict:
     winner, found = alignment.locate_best(ids, waveform, SAMPLE_RATE, times)
     result = {"ranked": top_five, "shortlist": ids, "id": ids[winner], "fit": found.score if found else 0.0}
     if found:
-        result |= {"start": found.start, "rate": found.rate, "semitones": found.semitones}
+        result |= {"placed": found.placed, "start": found.start, "rate": found.rate, "semitones": found.semitones}
     return result
 
 
@@ -156,7 +156,9 @@ def _join(query: str, windows: list, least_fit: float) -> list[dict]:
     """Turn windows that fit into sections, joining those that continue each other."""
     sections: list[dict] = []
     for begin, end, answer in windows:
-        if answer["fit"] < least_fit:
+        # Below "high", a standout counts too, as it does in the app.
+        standout = least_fit < CONFIDENT_FIT and answer.get("placed", False)
+        if answer["fit"] < least_fit and not standout:
             continue
         new = _section(query, begin, end, answer)
         for old in reversed(sections):
@@ -239,7 +241,7 @@ def main() -> int:
     app = [
         _section(r["id"], 0.0, r["seconds"], r["app"])
         for r in results
-        if r["app"]["fit"] >= PLACED_FIT
+        if r["app"].get("placed")
     ]
     _write_matches(args.output_dir / "matches_app.csv", app, lengths)
     for name, least_fit in (("high", CONFIDENT_FIT), ("medium", PLACED_FIT)):

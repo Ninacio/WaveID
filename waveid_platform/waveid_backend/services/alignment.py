@@ -20,7 +20,15 @@ from scipy.fft import irfft, next_fast_len, rfft
 from scipy.ndimage import uniform_filter1d
 from scipy.signal import stft
 
-from ..config import AUDIO_CHECK_TOP_K, CONFIDENT_FIT, MAX_DURATION_SECONDS, PLACED_FIT
+from ..config import (
+    AUDIO_CHECK_TOP_K,
+    CONFIDENT_FIT,
+    MAX_DURATION_SECONDS,
+    PLACED_FIT,
+    STANDOUT_FIT,
+    STANDOUT_OTHERS,
+    STANDOUT_RATIO,
+)
 from .audio_io import load_audio_from_bytes
 from .catalogue import reference_audio_path
 
@@ -48,6 +56,12 @@ class Alignment:
     score: float  # correlation, at most 1
     repeats: list[float] = field(default_factory=list)  # other starts of the same audio
     moments: list[float] = field(default_factory=list)  # fit of each clip segment
+    standout: bool = False  # far closer than every other track that was compared
+
+    @property
+    def placed(self) -> bool:
+        """Whether the fit is good enough to say where the clip comes from."""
+        return self.score >= PLACED_FIT or self.standout
 
 
 def features(waveform: np.ndarray, sr: int) -> np.ndarray:
@@ -251,7 +265,8 @@ def locate_best(
     times: list[tuple[float, float]],
 ) -> tuple[int, Alignment | None]:
     """Compare a clip with the best-ranked tracks and return the position of the one it
-    really comes from. The first is kept unless another fits and it does not."""
+    really comes from. The first is kept unless another fits and it does not, or stands
+    out from all the rest."""
     if not track_ids:
         return 0, None
     first = locate(track_ids[0], waveform, sr, times)
@@ -265,7 +280,17 @@ def locate_best(
         if fit >= CONFIDENT_FIT:
             return position, found[position]
     best = int(np.argmax(fits))
-    return (best, found[best]) if fits[best] >= PLACED_FIT else (0, first)
+    if fits[best] >= PLACED_FIT:
+        return best, found[best]
+    others = [f.score for i, f in enumerate(found) if f and i != best]
+    if (
+        len(others) >= STANDOUT_OTHERS
+        and fits[best] >= STANDOUT_FIT
+        and fits[best] >= STANDOUT_RATIO * max(others)
+    ):
+        found[best].standout = True
+        return best, found[best]
+    return 0, first
 
 
 def candidates(ranked: Sequence[str], nominated: Sequence[str]) -> list[str]:

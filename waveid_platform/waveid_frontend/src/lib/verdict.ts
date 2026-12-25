@@ -79,7 +79,10 @@ export function reasons(result: QueryResponse, top: QueryMatch): Reason[] {
     return [
       {
         title: `The audio is a ${asPercent(top.fit)} fit`,
-        detail: "Other songs rarely get past 30%.",
+        detail:
+          top.fit >= 0.45
+            ? "Other songs rarely get past 30%."
+            : "Low, but no other track compared comes close.",
       },
       {
         title: moments,

@@ -51,7 +51,6 @@ from .config import (
     MONO,
     NORMALIZE,
     PEAK_NOMINEES,
-    PLACED_FIT,
     QUERY_DIR,
     QUERY_TRACK_TOP_K,
     RATE_LIMIT_AUTH,
@@ -645,6 +644,7 @@ async def query_clip(
             item["hits"],
             len(segment_embeddings),
             fit=found.score if found and idx == 0 else None,
+            standout=bool(found and idx == 0 and found.standout),
         )
         for idx, item in enumerate(top_rows)
     ]
@@ -679,7 +679,7 @@ async def query_clip(
 
     if found:
         matches[0].fit = found.score
-    if found and found.score >= PLACED_FIT:
+    if found and found.placed:
         top = matches[0]
         top.position = TrackPosition(
             start=found.start,
@@ -697,7 +697,8 @@ async def query_clip(
                 score=fit,
             )
             for (begin, end), fit in zip(query_seg_times, found.moments)
-            if fit >= MOMENT_FIT
+            # A standout's moments fit no better than the clip as a whole.
+            if fit >= min(MOMENT_FIT, found.score)
         ]
         top.hits = len(top.segments)
         top.coverage = top.hits / len(query_seg_times)
