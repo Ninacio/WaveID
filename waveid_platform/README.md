@@ -363,7 +363,9 @@ pip install pytest httpx
 python -m pytest tests
 ```
 
-The tests replace AcoustID, MusicBrainz and SoundCloud with stand-ins, so they need no keys or network. The two that fingerprint audio are skipped if `fpcalc` is missing.
+The tests replace AcoustID, MusicBrainz and SoundCloud with stand-ins, so they need no keys or network. The two that fingerprint audio are skipped if `fpcalc` is missing. The API tests upload and query generated audio on a temporary catalogue, and the run fails if anything under `data/` changes.
+
+GitHub runs these tests, and the frontend's lint and build, on every push and pull request (`.github/workflows/checks.yml`).
 
 ## Large Catalogues
 

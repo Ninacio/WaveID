@@ -1,0 +1,44 @@
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: waveid_platform
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: waveid_platform/requirements.txt
+      # ffmpeg decodes MP3; fpcalc lets the fingerprinting tests run instead of skipping.
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libchromaprint-tools
+      # The CPU build of torch is far smaller than the default one.
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt pytest httpx
+      - run: python -m pytest tests
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: waveid_platform/waveid_frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: waveid_platform/waveid_frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
