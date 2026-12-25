@@ -18,11 +18,11 @@ from typing import Sequence
 import numba
 import numpy as np
 from scipy.ndimage import maximum_filter, uniform_filter
-from scipy.signal import stft
 
-from ..config import INDEX_DIR, MAX_DURATION_SECONDS, SAMPLE_RATE
+from ..config import INDEX_DIR, SAMPLE_RATE
 from .audio_io import load_audio_from_bytes
 from .catalogue import list_tracks, reference_audio_path
+from .spectrum import stft_blocks
 
 logger = logging.getLogger(__name__)
 
@@ -58,13 +58,15 @@ _loaded = False
 
 def _peaks(waveform: np.ndarray, sr: int) -> tuple[np.ndarray, np.ndarray]:
     """Pitch (in bins) and frame of the clearest spectral peaks, in time order."""
-    _, _, spectrum = stft(waveform, sr, nperseg=_FRAME, noverlap=_FRAME - _HOP, padded=True)
-    magnitude = np.abs(spectrum)
     count = int(_BINS_PER_OCTAVE * np.log2(_HIGH_HZ / _LOW_HZ))
     at = _LOW_HZ * 2 ** (np.arange(count) / _BINS_PER_OCTAVE) / (sr / _FRAME)
     low = at.astype(int)
     part = (at - low)[:, None]
-    level = np.log(magnitude[low] * (1 - part) + magnitude[low + 1] * part + 1e-6)
+    levels = []
+    for _, spectrum in stft_blocks(waveform, sr, _FRAME, _HOP):
+        magnitude = np.abs(spectrum)
+        levels.append(np.log(magnitude[low] * (1 - part) + magnitude[low + 1] * part + 1e-6))
+    level = np.hstack(levels)
     level -= uniform_filter(level, (_BINS_PER_OCTAVE + 1, 63))
     reach = 2 * _PEAK_REACH + 1
     bins, frames = np.nonzero((level == maximum_filter(level, reach)) & (level > 0.3))
@@ -215,9 +217,7 @@ def _add_missing(track_ids: Sequence[str]) -> None:
         if path is None:
             continue
         try:
-            waveform, sr = load_audio_from_bytes(
-                path.read_bytes(), path.name, SAMPLE_RATE, max_duration_seconds=MAX_DURATION_SECONDS
-            )
+            waveform, sr = load_audio_from_bytes(path.read_bytes(), path.name, SAMPLE_RATE)
             _tracks[track_id] = fingerprint(waveform, sr)
             added = True
         except Exception:  # the embeddings can still find it

@@ -24,7 +24,9 @@ import {
 } from "@/components/ui/card"
 
 const ACCEPTED = [".wav", ".mp3", ".au"]
-const MAX_BYTES = 50 * 1024 * 1024
+// The server's limits for reference tracks (see config.py).
+const MAX_MB = 150
+const MAX_MINUTES = 60
 
 type Status = "queued" | "uploading" | "done" | "error"
 
@@ -46,7 +48,7 @@ function validate(file: File): string | null {
   const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase()
   if (!ACCEPTED.includes(ext)) return `Unsupported format (${ext || "none"})`
   if (file.size === 0) return "File is empty"
-  if (file.size > MAX_BYTES) return "Exceeds 50 MB limit"
+  if (file.size > MAX_MB * 1024 * 1024) return `Exceeds ${MAX_MB} MB limit`
   return null
 }
 
@@ -183,7 +185,7 @@ export function BulkIngest() {
               <span className="text-primary">Drop files</span> or click to browse
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              WAV, MP3, or AU · max 50 MB each
+              WAV, MP3, or AU · max {MAX_MB} MB and {MAX_MINUTES} minutes each
             </p>
           </div>
         </div>
