@@ -165,6 +165,7 @@ def query_track(
             len(segment_embeddings),
             fit=found.score if found else None,
             standout=bool(found and found.standout),
+            **(found.cutoffs if found else {}),
         )
     return QueryResult(
         ranked=shown(rows),
