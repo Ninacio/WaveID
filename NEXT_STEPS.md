@@ -95,8 +95,13 @@ On six mixes built from development-set clips (11 minutes, some crossfaded) it f
 - Very short clips against long tracks: with 2 s clips and five-minute tracks that did
   not hold them, about 2% of queries got "medium" or better. The 0.45 cut-off does this,
   not the rule for low fits.
-- Catalogues of thousands of songs: every fingerprint is compared today, and
-  `landmarks.npz` is rewritten whole on each upload (14 MB for 599 short songs).
+- Catalogues of thousands of songs. With 10,000 generated 30 s tracks on 4 cores
+  (`python -m scripts.scale_benchmark`), an upload takes 2.4 s and a query 1.4 s:
+  - 1 s of the query ranks every track's fingerprints, one track at a time.
+  - The upload rewrites `catalogue.json` twice (94 MB), then the embeddings (310 MB
+    with their ids) and `landmarks.npz` (240 MB), all whole.
+  - The first query after a restart takes 8 s, mostly reading the index and sorting
+    the peak table.
 - Songs longer than 10 minutes are rejected (`MAX_DURATION_SECONDS`).
 
 ## Running the benchmark

@@ -193,8 +193,10 @@ def use(tracks: dict[str, np.ndarray]) -> None:
 def add_track(track_id: str, waveform: np.ndarray, sr: int) -> None:
     global _table
     _load_state()
+    new = track_id not in _tracks
     _tracks[track_id] = fingerprint(waveform, sr)
-    _table = None
+    # Sorting every pair again takes seconds on a large catalogue.
+    _table = _extend_table(_table, track_id) if _table and new else None
     _save_state()
 
 
@@ -236,6 +238,26 @@ def _build_table() -> tuple:
     start = np.searchsorted(keys, np.arange(keys.max(initial=0) + 2))
     lengths = np.array([int(_tracks[i][1].max(initial=0)) + 1 for i in ids])
     return ids, start, frames[order], owners[order], lengths
+
+
+def _extend_table(table: tuple, track_id: str) -> tuple:
+    """The table ``_build_table`` would give once ``track_id`` is added at the end."""
+    ids, start, times, owners, lengths = table
+    keys, frames = _tracks[track_id]
+    order = np.argsort(keys, kind="stable")
+    keys, frames = keys[order], frames[order]
+    # Each pair goes after the stored ones with the same key.
+    at = start[np.minimum(keys + 1, len(start) - 1)]
+    size = max(len(start), int(keys.max(initial=0)) + 2)
+    moved = np.pad(start, (0, size - len(start)), mode="edge")
+    moved[1:] += np.cumsum(np.bincount(keys, minlength=size)[: size - 1])
+    return (
+        [*ids, track_id],
+        moved,
+        np.insert(times, at, frames),
+        np.insert(owners, at, len(ids)),
+        np.append(lengths, int(frames.max(initial=0)) + 1),
+    )
 
 
 def scores(waveform: np.ndarray, sr: int) -> dict[str, float]:
