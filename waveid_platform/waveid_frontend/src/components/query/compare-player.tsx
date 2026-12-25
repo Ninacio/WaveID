@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Loader2, Play, Square } from "lucide-react"
 
-import { getTrackAudioUrl, type QueryMatch } from "@/lib/api"
+import type { QueryMatch } from "@/lib/api"
 import {
   audioContext,
   loadClip,
@@ -135,7 +135,7 @@ export function ComparePlayer({
         if (abort.signal.aborted) return
         setClip(loaded)
         const stretch = await loadStretch(
-          getTrackAudioUrl(match.track_id),
+          match.track_id,
           start,
           loaded.buffer.duration * rate,
           abort.signal

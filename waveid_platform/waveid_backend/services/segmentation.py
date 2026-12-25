@@ -57,7 +57,7 @@ def segment_audio(
     for start in range(0, total_len - segment_len + 1, hop_len):
         end = start + segment_len
         segments.append(
-            Segment(start / sr, end / sr, waveform[start:end].copy())
+            Segment(start / sr, end / sr, waveform[start:end])
         )
 
     return segments

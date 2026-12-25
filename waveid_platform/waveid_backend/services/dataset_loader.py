@@ -13,7 +13,7 @@ from typing import Dict, Iterable, List
 from ..config import (
     ALLOWED_EXTENSIONS,
     HOP_SECONDS,
-    MAX_DURATION_SECONDS,
+    MAX_REFERENCE_SECONDS,
     MODEL_VERSION,
     MONO,
     NORMALIZE,
@@ -76,7 +76,7 @@ def ingest_dataset(
                 target_sr=SAMPLE_RATE,
                 mono=MONO,
                 normalize=NORMALIZE,
-                max_duration_seconds=MAX_DURATION_SECONDS,
+                max_duration_seconds=MAX_REFERENCE_SECONDS,
             )
             duration_seconds = float(waveform.size / sr) if sr else 0.0
             # Step 2: register the track in the catalogue and get its unique ID

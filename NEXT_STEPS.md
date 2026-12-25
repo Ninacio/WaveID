@@ -100,7 +100,25 @@ On six mixes built from development-set clips (11 minutes, some crossfaded) it f
   them with `python -m scripts.fit_by_length` and `python -m scripts.false_matches`.
 - Catalogues of thousands of songs: every fingerprint is compared today, and
   `landmarks.npz` is rewritten whole on each upload (14 MB for 599 short songs).
-- Songs longer than 10 minutes are rejected (`MAX_DURATION_SECONDS`).
+
+## Long reference tracks
+
+Tracks may be up to 60 minutes and 150 MB (`MAX_REFERENCE_SECONDS`,
+`MAX_REFERENCE_UPLOAD_MB`). Clips stay at 10 minutes and 50 MB. Measured on generated
+audio with a 4-core machine, not on real recordings. Still to do:
+
+- **Short clips are matched wrongly more often.** A long track has more places to fit by
+  chance, and the 0.45 cut-off was tuned on short songs. Of 30 generated clips that were
+  not in an hour-long track, all 30 of 2 s and 8 of 5 s still reached 0.45, against 11
+  and 0 for a three-minute track. The generated audio all sounds alike, so real music
+  should do much better. Measure it on real long recordings before changing a threshold.
+- Speed: a clip takes several seconds to compare with an hour-long track, and about half
+  a minute the first time after a restart if it is a large MP3. A mix scan compares every
+  window, so it took about 4 minutes per minute of audio with one such track.
+- Adding one takes up to a minute and about 2 GB of memory, and the server answers nothing
+  else meanwhile.
+- Spectral-peak pairs found in over 100 places are ignored, so long tracks may weaken the
+  peaks' nominations for every track. Not measured.
 
 ## Running the benchmark
 

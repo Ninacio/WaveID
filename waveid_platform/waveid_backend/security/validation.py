@@ -91,7 +91,7 @@ async def read_bounded_upload(file: UploadFile, max_bytes: int) -> bytes:
         if total > max_bytes:
             raise HTTPException(
                 status_code=413,
-                detail=f"Uploaded file exceeds maximum size of {MAX_UPLOAD_MB} MB.",
+                detail=f"Uploaded file exceeds maximum size of {max_bytes // (1024 * 1024)} MB.",
             )
         chunks.append(piece)
 
@@ -101,18 +101,18 @@ async def read_bounded_upload(file: UploadFile, max_bytes: int) -> bytes:
     return contents
 
 
-def validate_upload(filename: str, contents: bytes) -> str:
+def validate_upload(filename: str, contents: bytes, max_mb: int = MAX_UPLOAD_MB) -> str:
     """
     Validate filename, size, and magic bytes.
     Returns the sanitised filename.
     """
     safe_name = sanitize_filename(filename)
-    max_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    max_bytes = max_mb * 1024 * 1024
 
     if len(contents) > max_bytes:
         raise HTTPException(
             status_code=413,
-            detail=f"Uploaded file exceeds maximum size of {MAX_UPLOAD_MB} MB.",
+            detail=f"Uploaded file exceeds maximum size of {max_mb} MB.",
         )
 
     ext = PurePosixPath(safe_name).suffix.lower()
