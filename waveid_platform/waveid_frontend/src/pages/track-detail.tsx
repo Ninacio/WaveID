@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -40,10 +41,14 @@ function formatDuration(seconds: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`
 }
 
+// An hour-long track has thousands of segments, too many to draw at once.
+const SEGMENT_PAGE = 200
+
 export function TrackDetailPage() {
   const { trackId = "" } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const [shown, setShown] = useState(SEGMENT_PAGE)
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ["track", trackId],
     queryFn: () => getTrack(trackId),
@@ -243,7 +248,7 @@ export function TrackDetailPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {data.segments.map((s, i) => (
+                  {data.segments.slice(0, shown).map((s, i) => (
                     <TableRow key={s.segment_id}>
                       <TableCell className="tabular-nums">{i + 1}</TableCell>
                       <TableCell className="text-right tabular-nums">
@@ -259,6 +264,20 @@ export function TrackDetailPage() {
                   ))}
                 </TableBody>
               </Table>
+              {data.segments.length > shown && (
+                <div className="flex flex-wrap items-center gap-3 pt-4 text-sm text-muted-foreground">
+                  <span>
+                    Showing {shown} of {data.segments.length}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShown(shown + SEGMENT_PAGE)}
+                  >
+                    Show more
+                  </Button>
+                </div>
+              )}
             </CardContent>
           </Card>
         </>

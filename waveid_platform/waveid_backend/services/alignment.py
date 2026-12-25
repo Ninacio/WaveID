@@ -8,6 +8,7 @@ track's, at every plausible speed and pitch, to find the one spot that fits best
 
 from __future__ import annotations
 
+import heapq
 import logging
 import math
 from concurrent.futures import ThreadPoolExecutor
@@ -19,12 +20,10 @@ from typing import Sequence
 import numpy as np
 from scipy.fft import irfft, next_fast_len, rfft
 from scipy.ndimage import uniform_filter1d
-from scipy.signal import stft
 
 from ..config import (
     AUDIO_CHECK_TOP_K,
     CONFIDENT_FIT,
-    MAX_DURATION_SECONDS,
     PLACED_FIT,
     SHORT_FIT,
     SHORT_FIT_CLIP_DROP,
@@ -36,6 +35,7 @@ from ..config import (
 )
 from .audio_io import load_audio_from_bytes
 from .catalogue import reference_audio_path
+from .spectrum import stft_blocks
 
 logger = logging.getLogger(__name__)
 
@@ -99,18 +99,19 @@ def features(waveform: np.ndarray, sr: int) -> np.ndarray:
     """The character of the sound: level per semitone band and frame, relative to its
     surroundings and to the frame as a whole. Silent frames are zero, so that pauses
     and cuts don't count as evidence."""
-    freqs, _, spectrum = stft(
-        waveform, sr, nperseg=_FRAME, noverlap=_FRAME - _HOP, padded=True
-    )
-    power = np.abs(spectrum) ** 2
     count = int(12 * np.log2(min(_HIGH_HZ, sr * 0.45) / _LOW_HZ))
     centres = _LOW_HZ * 2 ** (np.arange(count) / 12)
     # Triangular bands, at least two FFT bins wide so that low ones are never empty.
     width = np.maximum(centres * (2 ** (1 / 12) - 1), 1.5 * sr / _FRAME)
-    bank = np.maximum(0, 1 - np.abs(freqs[None] - centres[:, None]) / width[:, None])
-    energy = bank @ power
+    energies, totals = [], []
+    for freqs, spectrum in stft_blocks(waveform, sr, _FRAME, _HOP):
+        power = np.abs(spectrum) ** 2
+        bank = np.maximum(0, 1 - np.abs(freqs[None] - centres[:, None]) / width[:, None])
+        energies.append(bank @ power)
+        totals.append(power.sum(axis=0))
+    energy, total = np.hstack(energies), np.concatenate(totals)
     heard = (energy.mean(axis=0) > _SILENCE * energy.mean()).astype(float)
-    bands = np.log(energy + 1e-3 * power.sum(axis=0).mean() / len(freqs) + 1e-12)
+    bands = np.log(energy + 1e-3 * total.mean() / len(freqs) + 1e-12)
 
     def local_sum(values: np.ndarray) -> np.ndarray:
         size = max(3, int(2 * sr / _HOP))
@@ -168,13 +169,19 @@ def _halve(bands: np.ndarray) -> np.ndarray:
     return (even[:, ::2] + even[:, 1::2]) / 2
 
 
-def _candidates(clip, track, rates, shifts, edge):
-    """(score with bonus, rate, shift, correlation per lag), best first."""
-    found = []
-    for rate, shift, scores in _search(clip, track, rates, shifts, edge):
-        bonus = _PLAIN_BONUS * ((abs(rate - 1) < 1e-6) + (shift == 0))
-        found.append((float(scores.max()) + bonus, rate, shift, scores))
-    return sorted(found, key=lambda item: item[0], reverse=True)
+def _candidates(clip, track, rates, shifts, edge, keep):
+    """(score with bonus, rate, shift, correlation per lag) of the ``keep`` best,
+    best first. The rest are let go as they come: a long track's add up."""
+    found = (
+        (
+            float(scores.max()) + _PLAIN_BONUS * ((abs(rate - 1) < 1e-6) + (shift == 0)),
+            rate,
+            shift,
+            scores,
+        )
+        for rate, shift, scores in _search(clip, track, rates, shifts, edge)
+    )
+    return heapq.nlargest(keep, found, key=lambda item: item[0])
 
 
 def _repeats(track: np.ndarray, first: int, length: int, fps: float) -> list[int]:
@@ -208,11 +215,11 @@ def align(clip: np.ndarray, track: np.ndarray, sr: int) -> Alignment | None:
     edge = max(int(fps), int(clip.shape[1] * _RATES[-1]) - track.shape[1] + int(fps))
 
     shifts = range(-_MAX_SHIFT, _MAX_SHIFT + 1)
-    coarse = _candidates(_halve(clip), _halve(track), _RATES, shifts, edge // 2 + 1)
+    coarse = _candidates(_halve(clip), _halve(track), _RATES, shifts, edge // 2 + 1, keep=3)
     fine = []
-    for _, rate, shift, _ in coarse[:3]:
+    for _, rate, shift, _ in coarse:
         rates = {round(rate + step, 3) for step in _FINE_STEPS}
-        fine += _candidates(clip, track, sorted(rates), [shift], edge)
+        fine += _candidates(clip, track, sorted(rates), [shift], edge, keep=1)
     if not fine:
         return None
     _, rate, shift, scores = max(fine, key=lambda item: item[0])
@@ -233,9 +240,8 @@ def align(clip: np.ndarray, track: np.ndarray, sr: int) -> Alignment | None:
 
 @lru_cache(maxsize=32)
 def _track_features(path: Path, modified: int, sr: int) -> np.ndarray:
-    waveform, _ = load_audio_from_bytes(
-        path.read_bytes(), path.name, sr, max_duration_seconds=MAX_DURATION_SECONDS
-    )
+    # No length limit here: it was applied when the track was added.
+    waveform, _ = load_audio_from_bytes(path.read_bytes(), path.name, sr)
     return features(waveform, sr)
 
 

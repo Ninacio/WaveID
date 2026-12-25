@@ -27,7 +27,9 @@ from fastapi import (
     Form,
     Header,
     HTTPException,
+    Query,
     Request,
+    Response,
     UploadFile,
 )
 from fastapi.middleware.cors import CORSMiddleware
@@ -47,6 +49,8 @@ from .config import (
     DUPLICATE_THRESHOLD,
     HOP_SECONDS,
     MAX_DURATION_SECONDS,
+    MAX_REFERENCE_SECONDS,
+    MAX_REFERENCE_UPLOAD_MB,
     MAX_UPLOAD_MB,
     MODEL_VERSION,
     MOMENT_FIT,
@@ -69,7 +73,7 @@ from .security.auth import verify_api_key_value
 from .security.validation import read_bounded_upload, validate_track_id, validate_upload
 from .services import landmarks, mix
 from .services.alignment import check_against_audio
-from .services.audio_io import load_audio_from_bytes
+from .services.audio_io import excerpt_wav, load_audio_from_bytes
 from .services.catalogue import (
     add_segments,
     add_track,
@@ -482,9 +486,9 @@ async def ingest_track(
         if not verify_api_key_value(provided):
             raise HTTPException(status_code=401, detail="Invalid or missing API key.")
 
-    max_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    max_bytes = MAX_REFERENCE_UPLOAD_MB * 1024 * 1024
     contents = await read_bounded_upload(file, max_bytes)
-    safe_filename = validate_upload(file.filename or "", contents)
+    safe_filename = validate_upload(file.filename or "", contents, MAX_REFERENCE_UPLOAD_MB)
 
     try:
         waveform, sr = load_audio_from_bytes(
@@ -493,7 +497,7 @@ async def ingest_track(
             target_sr=SAMPLE_RATE,
             mono=MONO,
             normalize=NORMALIZE,
-            max_duration_seconds=MAX_DURATION_SECONDS,
+            max_duration_seconds=MAX_REFERENCE_SECONDS,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -812,8 +816,14 @@ async def catalogue_track(request: Request, track_id: str) -> TrackDetail:
 
 @app.get("/catalogue/{track_id}/audio")
 @limiter.limit(RATE_LIMIT_DEFAULT)
-async def stream_catalogue_audio(request: Request, track_id: str):
-    """Stream the stored reference audio for a catalogue track."""
+async def stream_catalogue_audio(
+    request: Request,
+    track_id: str,
+    start: float = Query(default=0.0, ge=0.0, allow_inf_nan=False),
+    duration: float | None = Query(default=None, gt=0.0, allow_inf_nan=False),
+):
+    """Stream the stored reference audio for a catalogue track, or with ``duration``
+    just that stretch of it from ``start``, as WAV."""
     from fastapi.responses import FileResponse
 
     safe_id = validate_track_id(track_id)
@@ -823,6 +833,13 @@ async def stream_catalogue_audio(request: Request, track_id: str):
     ref = reference_audio_path(safe_id)
     if ref is None:
         raise HTTPException(status_code=404, detail="Reference audio not found.")
+    if duration is not None:
+        # Room for the longest clip played back at the fastest speed it can be matched at.
+        duration = min(duration, MAX_DURATION_SECONDS * 1.3)
+        try:
+            return Response(excerpt_wav(ref, start, duration), media_type="audio/wav")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     media_type = _AUDIO_MEDIA_TYPES.get(ref.suffix.lower(), "application/octet-stream")
     return FileResponse(ref, media_type=media_type, filename=ref.name)
 
