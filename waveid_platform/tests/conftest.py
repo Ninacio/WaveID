@@ -30,13 +30,16 @@ def data_folder_is_untouched():
     assert not changed, f"Tests changed files under {DATA_DIR}: {changed}"
 
 
-@pytest.fixture(autouse=True)
-def temporary_catalogue(tmp_path, monkeypatch):
-    """Give each test an empty catalogue and its own audio folders."""
-    with isolated_index():
+@pytest.fixture(scope="session", autouse=True)
+def temporary_catalogue(data_folder_is_untouched, tmp_path_factory):
+    """Point the app at temporary folders for the whole run.
+
+    It is set up once, so a catalogue that a test class builds for itself stays in place.
+    """
+    with isolated_index(), pytest.MonkeyPatch.context() as patch:
         # main imported these two from config, so isolated_index does not move them.
-        monkeypatch.setattr(main, "REFERENCE_DIR", catalogue.REFERENCE_DIR)
-        monkeypatch.setattr(main, "QUERY_DIR", tmp_path / "query")
+        patch.setattr(main, "REFERENCE_DIR", catalogue.REFERENCE_DIR)
+        patch.setattr(main, "QUERY_DIR", tmp_path_factory.mktemp("query"))
         # Otherwise the tests share one request allowance and can be turned away.
-        monkeypatch.setattr(main.limiter, "enabled", False)
+        patch.setattr(main.limiter, "enabled", False)
         yield

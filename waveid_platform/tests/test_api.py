@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from scripts.isolated_index import isolated_index
 from waveid_backend import main
 from waveid_backend.services import catalogue, landmarks, search
 
@@ -14,6 +15,15 @@ from waveid_backend.services import catalogue, landmarks, search
 client = TestClient(main.app)
 
 RATE = 16000
+
+
+@pytest.fixture(autouse=True)
+def empty_catalogue(tmp_path, monkeypatch):
+    """Each test starts with no tracks and its own audio folders."""
+    with isolated_index():
+        monkeypatch.setattr(main, "REFERENCE_DIR", catalogue.REFERENCE_DIR)
+        monkeypatch.setattr(main, "QUERY_DIR", tmp_path / "query")
+        yield
 
 
 @pytest.fixture(autouse=True)
