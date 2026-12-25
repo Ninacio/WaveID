@@ -1,6 +1,6 @@
 # Next steps
 
-Where WaveID stands and what to do next. Last updated 24 December 2026.
+Where WaveID stands and what to do next. Last updated 25 December 2026.
 Paths are relative to `waveid_platform/` unless they start with `datasets/`.
 
 ## How matching works now
@@ -16,7 +16,24 @@ Paths are relative to `waveid_platform/` unless they start with `datasets/`.
 
 The API and the evaluation scripts share this code.
 
-## Results on Pex's open benchmark
+## Final score: benchmark version 2
+
+Version 2 small sets, scored once on 25 December 2026 with nothing tuned on them.
+
+| Level | Pieces | Right song compared with the audio | Right song named | Found by scanning |
+| --- | ---: | ---: | ---: | ---: |
+| Easy | 102 | 100% | 97% | 96% |
+| Medium | 102 | 100% | 96% | 96% |
+| Hard | 100 | 100% | 87% | 87% |
+
+- "High" confidence was right for all 264 pieces that got it.
+- Scanning with the "high" cut-off named no wrong songs.
+- 12 of the 13 hard misses had added noise. Every right song was compared, so these are
+  misses of the audio check.
+- The embeddings' top five alone held the right song for 63%, 64% and 46%. The code from
+  before the peaks was not run on these sets.
+
+## Results on Pex's version 1 sets
 
 Version 1, small sets, 100 altered pieces per level. Nothing was tuned on them.
 
@@ -32,7 +49,7 @@ Version 1, small sets, 100 altered pieces per level. Nothing was tuned on them.
 - The toolkit's F-score weights precision nine times as much as recall. Check which
   formula a paper used before comparing scores with it.
 
-## 1. Shortlist fix (done, final score still to take)
+## 1. Shortlist fix (done)
 
 On `datasets/shortlist_dev` (599 songs, 598 altered clips) the right song was named for
 97% of clips, up from 62%. With each clip's own song removed, no clip got more than
@@ -43,12 +60,10 @@ On `datasets/shortlist_dev` (599 songs, 598 altered clips) the right song was na
   peaks. On 599 songs the peak search took about 0.14 s on a 28-thread machine (0.9 s
   on one thread).
 
-Left to do:
-
-- [ ] Take the final score from the benchmark's version 2 sets, which are not downloaded
-      yet and should not be used for tuning.
-
 ## 2. Retrain with more noise
+
+The shortlist now holds the right song even in noise, so first see whether the audio
+check can be made to cope with noise better: that is where the misses are.
 
 `scripts/create_contrastive_data.py` only adds noise at 15 dB. Pex's hard set goes down to
 0 dB. Use a range of levels and kinds (white, pink, pulsating, crowds and streets), then
@@ -77,7 +92,8 @@ python -m scripts.pexeso_benchmark --data "../datasets/pexafb/hard_small/pexafb_
 
 About 10 minutes per level. Results so far are in `datasets/pexafb/results/`: `pieces.csv`
 has one row per altered piece. The `_peaks` folders
-are the current results. The `datasets/` folder is not in git, so a fresh copy of
+(version 1) and `v2_*` folders (version 2) are the current results. Version 2 is now used
+up as an unseen test: don't tune on it either. The `datasets/` folder is not in git, so a fresh copy of
 this repository has to download the data again (see `waveid_platform/README.md`).
 
 ## Take care
