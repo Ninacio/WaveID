@@ -98,8 +98,13 @@ On six mixes built from development-set clips (11 minutes, some crossfaded) it f
   against five and ten-minute tracks). A higher `SHORT_FIT` lowers that for 1 and 2 s and
   loses more right answers, mostly on 1 s clips. The figures behind it come from free game music, not FMA: repeat
   them with `python -m scripts.fit_by_length` and `python -m scripts.false_matches`.
-- Catalogues of thousands of songs: every fingerprint is compared today, and
-  `landmarks.npz` is rewritten whole on each upload (14 MB for 599 short songs).
+- Catalogues of thousands of songs. With 10,000 generated 30 s tracks on 4 cores
+  (`python -m scripts.scale_benchmark`), an upload takes 2.4 s and a query 1.4 s:
+  - 1 s of the query ranks every track's fingerprints, one track at a time.
+  - The upload rewrites `catalogue.json` twice (94 MB), then the embeddings (310 MB
+    with their ids) and `landmarks.npz` (240 MB), all whole.
+  - The first query after a restart takes 8 s, mostly reading the index and sorting
+    the peak table.
 
 ## Long reference tracks
 
