@@ -458,6 +458,26 @@ python -m scripts.pexeso_benchmark --data "../datasets/pexafb/pexafb_hard_small"
 
 This takes about 10 minutes. It prints how often the right song is found, and writes `matches_*.csv` files for the toolkit's own `evaluate_matches.py`. The app's catalogue is not used or changed.
 
+## Mix Scanning
+
+`POST /query/mix` lists every catalogue song heard in a long clip. To develop it, build
+mixes with known answers from the development songs (`python -m scripts.shortlist_devset`),
+then score the scan:
+
+```bash
+python -m scripts.mix_devset
+python -m scripts.mix_eval
+```
+
+`mix_devset` joins excerpts into mixes, some changed in speed, with crossfades or cuts
+between them, and keeps a fifth of the songs out of the catalogue. `--noise-db` adds white
+noise. `mix_eval` uses a temporary catalogue and prints the songs found, wrong sections,
+overlaps and the time per minute of audio.
+
+Without FMA, `python -m scripts.synthetic_songs` generates simple stand-in songs. Pass
+`--songs "../datasets/synthetic_dev"` to both commands. Use their figures to compare
+versions of the code, not as accuracy on real music.
+
 ## Dissertation Documentation Notes (Short)
 
 Use these notes directly in Chapter 5 to keep reporting consistent and concise:

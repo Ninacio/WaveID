@@ -770,8 +770,8 @@ async def query_mix(request: Request, file: UploadFile = File(...)) -> MixRespon
 
     duration = float(waveform.size / sr)
     answers = []
-    for begin, end in mix.windows(duration):
-        answers.append((begin, end, mix.identify(waveform[int(begin * sr) : int(end * sr)], sr)))
+    for answer in mix.scan(waveform, sr):
+        answers.append(answer)
         # A long mix takes a while: let other requests through between windows.
         await asyncio.sleep(0)
 
@@ -791,7 +791,7 @@ async def query_mix(request: Request, file: UploadFile = File(...)) -> MixRespon
                 fit=s["fit"],
                 confidence_label="high" if s["fit"] >= CONFIDENT_FIT else "medium",
             )
-            for s in mix.merge_overlaps(mix.join(answers))
+            for s in mix.sections(answers, waveform, sr)
         ],
     )
 
