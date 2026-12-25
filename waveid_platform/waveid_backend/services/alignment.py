@@ -15,6 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Sequence
 
+import numba
 import numpy as np
 from scipy.fft import irfft, next_fast_len, rfft
 from scipy.ndimage import uniform_filter1d
@@ -46,6 +47,8 @@ _SILENCE = 1e-4  # frame energy, relative to the average, that counts as silence
 _QUIET_SHARE = 0.1  # least energy a spot is judged by, relative to the track average
 _LONGEST_SECONDS = 30.0  # longer clips are placed by their middle
 _MIN_SECONDS = 1.0
+_FOLLOW_SECONDS = 0.5  # how far from the expected place ``follow`` looks
+_FOLLOW_STEPS = np.arange(-0.01, 0.0101, 0.005)  # and how far from the expected speed
 
 
 @dataclass
@@ -102,34 +105,73 @@ def _stretch(clip: np.ndarray, rate: float) -> np.ndarray:
     return clip[:, low] * (1 - part) + clip[:, high] * part
 
 
-def _search(clip, track, rates, shifts, edge):
-    """Correlation for every (rate, shift, lag)."""
+@numba.njit(cache=True, nogil=True)
+def _cross_spectra(track_f, clip_f, shifts):
+    """Spectrum of the correlation at each pitch shift, summed over bands."""
+    bands, size = track_f.shape
+    out = np.zeros((len(shifts), size), np.complex64)
+    for row in range(len(shifts)):
+        shift = shifts[row]
+        # Clip band b came from track band b - shift.
+        for b in range(max(shift, 0), bands + min(shift, 0)):
+            for f in range(size):
+                out[row, f] += track_f[b - shift, f] * clip_f[b, f]
+    return out
+
+
+@numba.njit(cache=True, nogil=True)
+def _normalise(cross, energy, n, first_band, last_band, floor, clip_energy):
+    """Turn the correlation at each shift and lag into a score. ``energy`` holds the
+    track's running total along each band."""
+    bands = energy.shape[0]
+    scores = np.empty(cross.shape)
+    total = np.zeros(bands + 1)  # over the lowest bands, under the clip at one lag
+    for lag in range(cross.shape[1]):
+        for b in range(bands):
+            total[b + 1] = total[b] + (energy[b, lag + n] - energy[b, lag])
+        for row in range(cross.shape[0]):
+            under = max(total[last_band[row]] - total[first_band[row]], floor[row])
+            scores[row, lag] = cross[row, lag] / (np.sqrt(under * clip_energy[row]) + 1e-6)
+    return scores
+
+
+def _search(clip, track, rates, shifts, edge, usual=None, cache=None):
+    """Correlation for every (rate, shift, lag). ``usual`` is the whole track when
+    ``track`` is only a part of it. ``cache`` keeps the clip's transforms, to be
+    shared between the tracks it is compared with."""
     bands, frames = track.shape
     longest = int(np.ceil(clip.shape[1] * max(rates))) + 1
     size = next_fast_len(frames + 2 * edge + longest, real=True)
     padded = np.pad(track, ((0, 0), (edge, edge)))
     track_f = rfft(padded, size, axis=1)
     energy = np.concatenate([np.zeros((bands, 1)), np.cumsum(padded**2, axis=1, dtype=float)], axis=1)
+    if usual is None:
+        per_band, frames_in_all = energy[:, -1], frames
+    else:
+        per_band, frames_in_all = (usual.astype(float) ** 2).sum(axis=1), usual.shape[1]
+    shifts = np.array(shifts, np.int64)
+    first_band = np.maximum(-shifts, 0)  # of the track's bands that a shift compares
+    last_band = bands + np.minimum(-shifts, 0)
+    usual_up_to = np.concatenate([[0], np.cumsum(per_band)])
+    cache = {} if cache is None else cache
     for rate in rates:
-        moved = _stretch(clip, rate)
-        n = moved.shape[1]
+        key = (float(rate), size, clip.shape[1])
+        if key not in cache:
+            moved = _stretch(clip, rate)
+            squares = np.concatenate([[0], np.cumsum((moved**2).sum(axis=1))])
+            cache[key] = moved.shape[1], np.conj(rfft(moved, size, axis=1)), squares
+        n, clip_f, clip_up_to = cache[key]
         lags = padded.shape[1] - n + 1
         if lags < 1:
             continue
-        clip_f = np.conj(rfft(moved, size, axis=1))
-        clip_energy = (moved**2).sum(axis=1)
-        window = energy[:, n:] - energy[:, :-n]
-        for shift in shifts:
-            # Clip band b came from track band b - shift.
-            c = slice(max(shift, 0), bands + min(shift, 0))
-            t = slice(max(-shift, 0), bands + min(-shift, 0))
-            cross = irfft((track_f[t] * clip_f[c]).sum(axis=0), size)[:lags]
-            # Next to silence or past the track's ends there is almost nothing to divide
-            # by, which would turn rounding errors into huge scores.
-            under = window[t].sum(axis=0)
-            floor = _QUIET_SHARE * energy[t, -1].sum() * n / frames
-            norm = np.sqrt(np.maximum(under, floor) * clip_energy[c].sum()) + 1e-6
-            yield float(rate), int(shift), cross / norm
+        cross = irfft(_cross_spectra(track_f, clip_f, shifts), size, axis=1)[:, :lags]
+        # Next to silence or past the track's ends there is almost nothing to divide
+        # by, which would turn rounding errors into huge scores.
+        floor = _QUIET_SHARE * (usual_up_to[last_band] - usual_up_to[first_band]) * n / frames_in_all
+        clip_energy = clip_up_to[bands + np.minimum(shifts, 0)] - clip_up_to[np.maximum(shifts, 0)]
+        scores = _normalise(cross, energy, n, first_band, last_band, floor, clip_energy)
+        for shift, row in zip(shifts, scores):
+            yield float(rate), int(shift), row
 
 
 def _halve(bands: np.ndarray) -> np.ndarray:
@@ -137,11 +179,15 @@ def _halve(bands: np.ndarray) -> np.ndarray:
     return (even[:, ::2] + even[:, 1::2]) / 2
 
 
-def _candidates(clip, track, rates, shifts, edge):
+def _bonus(rate: float, shift: int) -> float:
+    return _PLAIN_BONUS * ((abs(rate - 1) < 1e-6) + (shift == 0))
+
+
+def _candidates(clip, track, rates, shifts, edge, cache=None):
     """(score with bonus, rate, shift, correlation per lag), best first."""
     found = []
-    for rate, shift, scores in _search(clip, track, rates, shifts, edge):
-        bonus = _PLAIN_BONUS * ((abs(rate - 1) < 1e-6) + (shift == 0))
+    for rate, shift, scores in _search(clip, track, rates, shifts, edge, cache=cache):
+        bonus = _bonus(rate, shift)
         found.append((float(scores.max()) + bonus, rate, shift, scores))
     return sorted(found, key=lambda item: item[0], reverse=True)
 
@@ -163,8 +209,10 @@ def _repeats(track: np.ndarray, first: int, length: int, fps: float) -> list[int
     return sorted(starts)
 
 
-def align(clip: np.ndarray, track: np.ndarray, sr: int) -> Alignment | None:
-    """Best placement of clip features in track features."""
+def align(
+    clip: np.ndarray, track: np.ndarray, sr: int, cache: dict | None = None
+) -> Alignment | None:
+    """Best placement of clip features in track features. See ``_search`` for ``cache``."""
     fps = sr / _HOP
     if min(clip.shape[1], track.shape[1]) < _MIN_SECONDS * fps:
         return None
@@ -177,11 +225,11 @@ def align(clip: np.ndarray, track: np.ndarray, sr: int) -> Alignment | None:
     edge = max(int(fps), int(clip.shape[1] * _RATES[-1]) - track.shape[1] + int(fps))
 
     shifts = range(-_MAX_SHIFT, _MAX_SHIFT + 1)
-    coarse = _candidates(_halve(clip), _halve(track), _RATES, shifts, edge // 2 + 1)
+    coarse = _candidates(_halve(clip), _halve(track), _RATES, shifts, edge // 2 + 1, cache)
     fine = []
     for _, rate, shift, _ in coarse[:3]:
         rates = {round(rate + step, 3) for step in _FINE_STEPS}
-        fine += _candidates(clip, track, sorted(rates), [shift], edge)
+        fine += _candidates(clip, track, sorted(rates), [shift], edge, cache)
     if not fine:
         return None
     _, rate, shift, scores = max(fine, key=lambda item: item[0])
@@ -239,17 +287,25 @@ def _moment_fits(
 
 
 def locate(
-    track_id: str, waveform: np.ndarray, sr: int, times: list[tuple[float, float]]
+    track_id: str,
+    waveform: np.ndarray,
+    sr: int,
+    times: list[tuple[float, float]],
+    cache: dict | None = None,
 ) -> Alignment | None:
     """Compare a clip, split at ``times``, with a stored track's audio. None if that
-    can't be done; check ``score`` to see whether the clip really fits."""
+    can't be done; check ``score`` to see whether the clip really fits. Calls for the
+    same clip can share a ``cache``."""
+    cache = {} if cache is None else cache
     path = reference_audio_path(track_id)
     if path is None:
         return None
     try:
         track = _track_features(path, path.stat().st_mtime_ns, sr)
-        clip = features(waveform, sr)
-        found = align(clip, track, sr)
+        if "clip" not in cache:
+            cache["clip"] = features(waveform, sr)
+        clip = cache["clip"]
+        found = align(clip, track, sr, cache)
         if found:
             found.moments = _moment_fits(clip, track, found, times, sr)
         return found
@@ -269,11 +325,12 @@ def locate_best(
     out from all the rest."""
     if not track_ids:
         return 0, None
-    first = locate(track_ids[0], waveform, sr, times)
+    cache: dict = {}
+    first = locate(track_ids[0], waveform, sr, times, cache)
     if len(track_ids) == 1 or (first and first.score >= CONFIDENT_FIT):
         return 0, first
     with ThreadPoolExecutor(max_workers=4) as pool:
-        rest = pool.map(lambda tid: locate(tid, waveform, sr, times), track_ids[1:])
+        rest = pool.map(lambda tid: locate(tid, waveform, sr, times, cache), track_ids[1:])
         found = [first, *rest]
     fits = [f.score if f else 0.0 for f in found]
     for position, fit in enumerate(fits):
@@ -291,6 +348,69 @@ def locate_best(
         found[best].standout = True
         return best, found[best]
     return 0, first
+
+
+def follow(
+    track_id: str, waveform: np.ndarray, sr: int, start: float, rate: float, semitones: int
+) -> Alignment | None:
+    """How well a clip fits a track close to one place, speed and pitch. Far cheaper
+    than ``locate``, for audio that is expected to carry on from what was just heard."""
+    path = reference_audio_path(track_id)
+    if path is None:
+        return None
+    fps = sr / _HOP
+    try:
+        track = _track_features(path, path.stat().st_mtime_ns, sr)
+        clip = features(waveform, sr)
+        if min(clip.shape[1], track.shape[1]) < _MIN_SECONDS * fps:
+            return None
+        rates = [round(rate + step, 3) for step in _FOLLOW_STEPS]
+        reach = int(_FOLLOW_SECONDS * fps)
+        first = int(round(start * fps)) - reach
+        length = 2 * reach + int(np.ceil(clip.shape[1] * rates[-1])) + 1
+        # The stretch of the track to look in, silent where it runs past either end.
+        part = np.zeros((len(track), length), np.float32)
+        inside = slice(max(first, 0), max(min(first + length, track.shape[1]), 0))
+        if inside.stop <= inside.start:
+            return None
+        part[:, inside.start - first : inside.stop - first] = track[:, inside]
+        best = None
+        for speed, shift, scores in _search(clip, part, rates, [semitones], 0, usual=track):
+            scores = scores[: 2 * reach + 1]
+            at = int(scores.argmax())
+            value = float(scores[at]) + _bonus(speed, shift)
+            if best is None or value > best[0]:
+                best = value, float(scores[at]), at, speed
+        _, score, at, speed = best
+        return Alignment(start=(first + at) / fps, rate=speed, semitones=semitones, score=score)
+    except Exception:  # the full search can still try
+        logger.exception("Could not follow track %s", track_id)
+        return None
+
+
+def fit_over_time(
+    track_id: str, waveform: np.ndarray, sr: int, start: float, rate: float, semitones: int
+) -> np.ndarray | None:
+    """How well each frame of a clip fits a track, for a clip that begins at ``start``
+    in it. Frame ``i`` is ``i * FRAME_SECONDS`` into the clip."""
+    path = reference_audio_path(track_id)
+    if path is None:
+        return None
+    try:
+        track = _track_features(path, path.stat().st_mtime_ns, sr)
+        clip = features(waveform, sr)
+        bands = len(track)
+        at = np.round(start * sr / _HOP + np.arange(clip.shape[1]) * rate).astype(int)
+        inside = (at >= 0) & (at < track.shape[1])
+        there = np.zeros_like(clip)
+        there[:, inside] = track[:, at[inside]]
+        clip = clip[max(semitones, 0) : bands + min(semitones, 0)]
+        there = there[max(-semitones, 0) : bands + min(-semitones, 0)]
+        norm = np.sqrt((clip**2).sum(axis=0) * (there**2).sum(axis=0)) + 1e-6
+        return (clip * there).sum(axis=0) / norm
+    except Exception:
+        logger.exception("Could not compare the clip with track %s", track_id)
+        return None
 
 
 def candidates(ranked: Sequence[str], nominated: Sequence[str]) -> list[str]:

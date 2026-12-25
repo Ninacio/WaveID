@@ -7,7 +7,8 @@ unzip it, then:
 
 Each query joins several altered songs, so WaveID is measured three ways:
     app      the whole query at once, as the app does (it can only name one song)
-    scan     short windows along the query, joined into matched sections
+    scan     short windows along the query, joined into matched sections, as the app
+             scans a mix
     pieces   each song's section cut out using the answers, which tests matching alone
 
 ``app`` and ``scan`` write a matches CSV for the toolkit's evaluate_matches.py.
@@ -118,7 +119,11 @@ def _run_query(job: tuple[Path, list[dict[str, str]]]) -> dict:
     began = time.perf_counter()
     app = _identify(waveform)
     app_seconds = time.perf_counter() - began
-    windows = [(begin, end, _identify(cut(begin, end))) for begin, end in mix.windows(total)]
+    heard = list(mix.scan(waveform, SAMPLE_RATE, lambda piece, sr: _identify(piece)))
+    scans = {
+        name: mix.trim(mix.join(heard, least_fit), waveform, SAMPLE_RATE)
+        for name, least_fit in (("high", CONFIDENT_FIT), ("medium", PLACED_FIT))
+    }
     answers = [
         (piece, _identify(cut(int(piece["query_begin"]), int(piece["query_end"]))))
         for piece in pieces
@@ -128,7 +133,7 @@ def _run_query(job: tuple[Path, list[dict[str, str]]]) -> dict:
         "seconds": total,
         "app": app,
         "app_seconds": app_seconds,
-        "windows": windows,
+        "scans": scans,
         "pieces": answers,
     }
 
@@ -210,12 +215,8 @@ def main() -> int:
         if r["app"].get("placed")
     ]
     _write_matches(args.output_dir / "matches_app.csv", app, lengths)
-    for name, least_fit in (("high", CONFIDENT_FIT), ("medium", PLACED_FIT)):
-        sections = [
-                {"query_id": r["id"], **s}
-                for r in results
-                for s in mix.join(r["windows"], least_fit)
-            ]
+    for name in ("high", "medium"):
+        sections = [{"query_id": r["id"], **s} for r in results for s in r["scans"][name]]
         _write_matches(args.output_dir / f"matches_scan_{name}.csv", sections, lengths)
 
     rows = []

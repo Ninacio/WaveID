@@ -80,14 +80,26 @@ after any model change.
 
 `services/mix.py` identifies 6 s windows every 2 s and joins them into sections.
 `POST /query/mix` returns them, and the results page lists them for clips of 20 s or more.
-`scripts/pexeso_benchmark.py` uses the same joining, so its "scan" figures above describe it.
+`scripts/pexeso_benchmark.py` scans the same way. Its "scan" figures above are from before
+the two changes below and have not been rerun.
 
-On six mixes built from development-set clips (11 minutes, some crossfaded) it found 47 of
-48 catalogue songs, named no wrong ones and was typically within 1 s of where each began.
+- While a window still fits its predecessor's track at "high", only that spot is checked
+  and the search is skipped.
+- Where sections of different songs overlap, they are now cut where the audio changes over.
 
-- It takes about 11 s per minute of audio, one window after another.
-- Sections of different songs can overlap by a few seconds where one song turns into the
-  next.
+`python -m scripts.mix_devset` builds mixes with known answers and `python -m
+scripts.mix_eval` scores them. FMA could not be downloaded when this was done, so these are
+from 600 generated songs (`scripts/synthetic_songs.py`), ten mixes a set, 4 cores:
+
+| Added noise | Songs found (before, after) | Wrong sections | Time per minute |
+| --- | --- | --- | --- |
+| none | 64/64, 64/64 | 0, 0 | 14.3 s, 4.7 s |
+| level with the music (0 dB) | 64/64, 64/64 | 0, 0 | 17.6 s, 6.5 s |
+| 9 dB above the music | 56/64, 56/64 | 0, 0 | 16.2 s, 11.9 s |
+
+- **Run it on `datasets/shortlist_dev`.** The saving depends on how often windows fit at
+  "high", which generated songs can't settle for real music.
+- A crossfade now belongs to one song up to its middle and to the other after it.
 
 ## 4. Later
 
