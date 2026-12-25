@@ -4,6 +4,7 @@ Orchestrate global track identification from SoundCloud URLs or uploaded audio.
 
 from __future__ import annotations
 
+import os
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -131,6 +132,8 @@ def _enrich_candidate(raw: AcoustIdCandidate) -> IdentifyCandidate:
 
 
 def save_upload_to_temp(contents: bytes, suffix: str) -> Path:
-    temp_path = Path(tempfile.mkstemp(suffix=suffix)[1])
+    handle, name = tempfile.mkstemp(suffix=suffix)
+    os.close(handle)  # Windows can't delete a file that is still open
+    temp_path = Path(name)
     temp_path.write_bytes(contents)
     return temp_path
