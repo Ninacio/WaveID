@@ -219,7 +219,7 @@ curl -X POST "http://localhost:8000/query" \
 - `coverage`: Fraction of query segments that line up in time with this track.
 - `hits`: Number of query segments that line up in time with this track.
 - `confidence_gap`: Difference between top-1 and top-2 confidence.
-- `confidence_label`: `high`, `medium`, or `low`, based on how well the clip fits the matched track's own audio. If they cannot be compared, it falls back to how far the track leads every other track and how many segments line up in time.
+- `confidence_label`: `high`, `medium`, or `low`, based on how well the clip fits the matched track's own audio. Clips of one or two seconds need a better fit, more so against long tracks. If they cannot be compared, it falls back to how far the track leads every other track and how many segments line up in time.
 
 ---
 
@@ -412,6 +412,19 @@ Run a multi-reference sweep:
 ```bash
 python -m scripts.run_evaluation_sweep --references-dir "path/to/genre_folder" --limit-references 3 --max-seconds 5 --max-query-segments 1 --limit-queries 3 --top-k 3 --fresh-index
 ```
+
+## Wrong Matches by Clip and Track Length
+
+The cut-offs for very short clips come from two scripts. The first measures how well clips fit single tracks of 30 s to 10 minutes, the second counts wrong and right matches over whole catalogues. Both take any folder of MP3s and join songs to make long tracks:
+
+```bash
+python -m scripts.fit_by_length --music "../datasets/fma/fma_small" --output fits.csv
+python -m scripts.fit_by_length --report fits.csv
+python -m scripts.false_matches --music "../datasets/fma/fma_small" --output queries.jsonl
+python -m scripts.false_matches --report queries.jsonl
+```
+
+`--report` with `--flat` shows what the same queries got with one cut-off for every length. Both runs take a few hours. `python -m scripts.false_matches --devset "../datasets/shortlist_dev" --output dev.jsonl` asks the development set's clips instead.
 
 ## Pex Open Benchmark
 

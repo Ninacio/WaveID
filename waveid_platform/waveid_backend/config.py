@@ -81,6 +81,16 @@ ALIGNED_SIMILARITY = float(os.getenv("WAVEID_ALIGNED_SIMILARITY", "0.95"))
 # Fit needed to report a time and call a match at least "medium", then "high".
 PLACED_FIT = float(os.getenv("WAVEID_PLACED_FIT", "0.45"))
 CONFIDENT_FIT = float(os.getenv("WAVEID_CONFIDENT_FIT", "0.55"))
+# Clips of one or two seconds fit unrelated tracks better, more so the longer the track.
+# "Medium" then needs SHORT_FIT, less SHORT_FIT_CLIP_DROP times the log of the clip's
+# seconds, plus SHORT_FIT_TRACK_RISE times the log of the track's length over 30 s, if
+# that is above PLACED_FIT, and "high" at least SHORT_FIT_MARGIN more. It changes
+# nothing for clips of 3 s or more against tracks of up to 10 minutes. Measured with
+# scripts/fit_by_length.py: about 1 unrelated track in 1,000 fits better than this.
+SHORT_FIT = float(os.getenv("WAVEID_SHORT_FIT", "0.51"))
+SHORT_FIT_CLIP_DROP = float(os.getenv("WAVEID_SHORT_FIT_CLIP_DROP", "0.12"))
+SHORT_FIT_TRACK_RISE = float(os.getenv("WAVEID_SHORT_FIT_TRACK_RISE", "0.024"))
+SHORT_FIT_MARGIN = float(os.getenv("WAVEID_SHORT_FIT_MARGIN", "0.05"))
 # Noise can pull the right track's fit below PLACED_FIT. It still counts, as "medium",
 # if it reaches this, is this many times every other track's fit, and there are enough
 # others to judge that by.
