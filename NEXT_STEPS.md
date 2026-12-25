@@ -94,9 +94,9 @@ On six mixes built from development-set clips (11 minutes, some crossfaded) it f
 ## 4. Later
 
 - Speed changes beyond 0.80-1.25 (2 of 8 such pieces found).
-- Very short clips against long tracks still match falsely about 1.5-2% of the time (1 and
-  2 s against five-minute tracks). A higher `SHORT_FIT` lowers that and loses more right
-  answers on 1 s clips. The figures behind it come from free game music, not FMA: repeat
+- Short clips against long tracks still match falsely about 1-2% of the time (1 to 3 s
+  against five and ten-minute tracks). A higher `SHORT_FIT` lowers that for 1 and 2 s and
+  loses more right answers, mostly on 1 s clips. The figures behind it come from free game music, not FMA: repeat
   them with `python -m scripts.fit_by_length` and `python -m scripts.false_matches`.
 - Catalogues of thousands of songs: every fingerprint is compared today, and
   `landmarks.npz` is rewritten whole on each upload (14 MB for 599 short songs).
