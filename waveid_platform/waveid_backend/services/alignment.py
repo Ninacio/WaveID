@@ -9,6 +9,7 @@ track's, at every plausible speed and pitch, to find the one spot that fits best
 from __future__ import annotations
 
 import logging
+import math
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -25,6 +26,10 @@ from ..config import (
     CONFIDENT_FIT,
     MAX_DURATION_SECONDS,
     PLACED_FIT,
+    SHORT_FIT,
+    SHORT_FIT_CLIP_DROP,
+    SHORT_FIT_MARGIN,
+    SHORT_FIT_TRACK_RISE,
     STANDOUT_FIT,
     STANDOUT_OTHERS,
     STANDOUT_RATIO,
@@ -48,6 +53,15 @@ _LONGEST_SECONDS = 30.0  # longer clips are placed by their middle
 _MIN_SECONDS = 1.0
 
 
+def fit_needed(clip_seconds: float, track_seconds: float) -> float:
+    """The fit that places a clip. A very short clip has so little in it that some spot
+    in an unrelated track can match it well, all the more so the longer the track is.
+    ``clip_seconds`` is the part of the clip that is not silence."""
+    longer = math.log(max(track_seconds, 30) / 30)
+    short = SHORT_FIT - SHORT_FIT_CLIP_DROP * math.log(max(clip_seconds, 1)) + SHORT_FIT_TRACK_RISE * longer
+    return max(PLACED_FIT, short)
+
+
 @dataclass
 class Alignment:
     start: float  # track time where the clip begins; negative if it begins earlier
@@ -57,11 +71,28 @@ class Alignment:
     repeats: list[float] = field(default_factory=list)  # other starts of the same audio
     moments: list[float] = field(default_factory=list)  # fit of each clip segment
     standout: bool = False  # far closer than every other track that was compared
+    clip_seconds: float = math.inf  # of the clip that was compared, not counting silence
+    track_seconds: float = 0.0
+
+    @property
+    def placed_fit(self) -> float:
+        """The fit this comparison needs for the clip to be placed."""
+        return fit_needed(self.clip_seconds, self.track_seconds)
+
+    @property
+    def confident_fit(self) -> float:
+        """The fit it needs to be sure of the match."""
+        return max(CONFIDENT_FIT, self.placed_fit + SHORT_FIT_MARGIN)
+
+    @property
+    def cutoffs(self) -> dict[str, float]:
+        """Both, as ``confidence_label`` takes them."""
+        return {"placed_fit": self.placed_fit, "confident_fit": self.confident_fit}
 
     @property
     def placed(self) -> bool:
         """Whether the fit is good enough to say where the clip comes from."""
-        return self.score >= PLACED_FIT or self.standout
+        return self.score >= self.placed_fit or self.standout
 
 
 def features(waveform: np.ndarray, sr: int) -> np.ndarray:
@@ -195,6 +226,8 @@ def align(clip: np.ndarray, track: np.ndarray, sr: int) -> Alignment | None:
         semitones=shift,
         score=float(scores[lag]),
         repeats=[(at - lead_in) / fps for at in repeats],
+        clip_seconds=float(clip.any(axis=0).sum()) / fps,
+        track_seconds=track.shape[1] / fps,
     )
 
 
@@ -266,26 +299,29 @@ def locate_best(
 ) -> tuple[int, Alignment | None]:
     """Compare a clip with the best-ranked tracks and return the position of the one it
     really comes from. The first is kept unless another fits and it does not, or stands
-    out from all the rest."""
+    out from all the rest. Each track is held to the cut-offs for its own length."""
     if not track_ids:
         return 0, None
     first = locate(track_ids[0], waveform, sr, times)
-    if len(track_ids) == 1 or (first and first.score >= CONFIDENT_FIT):
+    if len(track_ids) == 1 or (first and first.score >= first.confident_fit):
         return 0, first
     with ThreadPoolExecutor(max_workers=4) as pool:
         rest = pool.map(lambda tid: locate(tid, waveform, sr, times), track_ids[1:])
         found = [first, *rest]
     fits = [f.score if f else 0.0 for f in found]
-    for position, fit in enumerate(fits):
-        if fit >= CONFIDENT_FIT:
-            return position, found[position]
-    best = int(np.argmax(fits))
-    if fits[best] >= PLACED_FIT:
+    for position, one in enumerate(found):
+        if one and one.score >= one.confident_fit:
+            return position, one
+    placed = [i for i, one in enumerate(found) if one and one.placed]
+    if placed:
+        best = max(placed, key=fits.__getitem__)
         return best, found[best]
+    best = int(np.argmax(fits))
     others = [f.score for i, f in enumerate(found) if f and i != best]
     if (
         len(others) >= STANDOUT_OTHERS
-        and fits[best] >= STANDOUT_FIT
+        # A short clip's chance fits are higher, so it must stand out from higher up.
+        and fits[best] >= STANDOUT_FIT + found[best].placed_fit - PLACED_FIT
         and fits[best] >= STANDOUT_RATIO * max(others)
     ):
         found[best].standout = True

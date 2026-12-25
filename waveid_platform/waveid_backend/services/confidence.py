@@ -37,14 +37,17 @@ def confidence_label(
     total_segments: int,
     fit: float | None = None,
     standout: bool = False,
+    placed_fit: float = PLACED_FIT,
+    confident_fit: float = CONFIDENT_FIT,
 ) -> ConfidenceLabel:
     """Label a match. ``lead`` is None when there is no other track to compare with,
     ``fit`` when the clip was not compared with the track's audio. ``standout`` marks
-    a low fit that is still far ahead of every other track's."""
+    a low fit that is still far ahead of every other track's. ``placed_fit`` and
+    ``confident_fit`` are the cut-offs for this clip and track (see ``Alignment``)."""
     if fit is not None:
-        if fit >= CONFIDENT_FIT:
+        if fit >= confident_fit:
             return "high"
-        return "medium" if fit >= PLACED_FIT or standout else "low"
+        return "medium" if fit >= placed_fit or standout else "low"
 
     share = aligned / max(total_segments, 1)
     lead = lead if lead is not None and similarity >= LEAD_SIMILARITY else 0.0

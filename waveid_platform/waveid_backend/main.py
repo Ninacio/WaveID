@@ -664,6 +664,7 @@ async def query_clip(
             len(segment_embeddings),
             fit=found.score if found and idx == 0 else None,
             standout=bool(found and idx == 0 and found.standout),
+            **(found.cutoffs if found and idx == 0 else {}),
         )
         for idx, item in enumerate(top_rows)
     ]

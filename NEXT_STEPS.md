@@ -13,7 +13,9 @@ Paths are relative to `waveid_platform/` unless they start with `datasets/`.
    audio (`check_against_audio`). How well the clip fits decides the winner, the start
    time and the confidence label. A fit of 0.55 or more is "high" and 0.45 or more is
    "medium". A lower fit is also "medium" if it reaches 0.3, is twice every other track's
-   and at least four others were compared, which rescues noisy clips.
+   and at least four others were compared, which rescues noisy clips. Clips of one or two
+   seconds need a higher fit, more so against longer tracks (see `SHORT_FIT` in
+   `config.py`); longer clips are judged by the figures above.
 
 The API and the evaluation scripts share this code.
 
@@ -92,9 +94,10 @@ On six mixes built from development-set clips (11 minutes, some crossfaded) it f
 ## 4. Later
 
 - Speed changes beyond 0.80-1.25 (2 of 8 such pieces found).
-- Very short clips against long tracks: with 2 s clips and five-minute tracks that did
-  not hold them, about 2% of queries got "medium" or better. The 0.45 cut-off does this,
-  not the rule for low fits.
+- Short clips against long tracks still match falsely about 1-2% of the time (1 to 3 s
+  against five and ten-minute tracks). A higher `SHORT_FIT` lowers that for 1 and 2 s and
+  loses more right answers, mostly on 1 s clips. The figures behind it come from free game music, not FMA: repeat
+  them with `python -m scripts.fit_by_length` and `python -m scripts.false_matches`.
 - Catalogues of thousands of songs. With 10,000 generated 30 s tracks on 4 cores
   (`python -m scripts.scale_benchmark`), an upload takes 2.4 s and a query 1.4 s:
   - 1 s of the query ranks every track's fingerprints, one track at a time.
