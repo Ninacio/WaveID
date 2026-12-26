@@ -5,6 +5,10 @@ Short windows along the clip are identified one at a time. Neighbouring windows 
 name the same track and continue the same place in it are joined into a section.
 While a window still fits where the one before left off, the search is skipped. Where
 sections of different songs overlap, the cut is made where the audio changes over.
+
+A song with another playing over it may never fit well enough in any one window. Such
+weak fits count when window after window puts it at the next spot, at the same speed
+and pitch; those sections are marked ``weak`` and may overlap others.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ from ..config import (
 )
 from . import landmarks
 from .alignment import check_against_audio, fit_over_time, follow
+from .catalogue import list_tracks
 from .embedding import extract_embedding
 from .ranking import match_catalogue
 from .segmentation import segment_audio
@@ -32,6 +37,13 @@ WINDOW_SECONDS = 6.0
 WINDOW_HOP_SECONDS = 2.0
 JOIN_TOLERANCE_SECONDS = 1.5  # neighbouring windows must agree on the place this closely
 _CONTEXT_SECONDS = 1.0  # audio either side of an overlap that is read with it
+WEAK_FIT = 0.22  # the least a window may fit and still count towards a weak section
+WEAK_WINDOWS = 4  # how many must line up
+WEAK_SECONDS = 16.0  # and how much of the clip they must cover: shorter runs happen by chance
+_LISTEN_EVERY = 2  # windows between searches for a second song under a strong one
+_WEAK_GAP_SECONDS = 6.0  # between the starts of neighbours in a line
+_WEAK_DRIFT_SECONDS = 0.6  # from where the neighbour before says the track should be
+_WEAK_RATE_STEP = 0.03
 
 
 def windows(total: float) -> list[tuple[float, float]]:
@@ -41,8 +53,11 @@ def windows(total: float) -> list[tuple[float, float]]:
     return [(float(begin), float(min(begin + WINDOW_SECONDS, total))) for begin in starts]
 
 
-def identify(waveform: np.ndarray, sr: int = SAMPLE_RATE) -> dict | None:
-    """The catalogue track one window comes from and where, or None."""
+def identify(
+    waveform: np.ndarray, sr: int = SAMPLE_RATE, heard: list | None = None
+) -> dict | None:
+    """The catalogue track one window comes from and where, or None. Give ``heard`` a
+    list to have every compared track that fits at all added to it."""
     segments = segment_audio(waveform, sr, SEGMENT_SECONDS, HOP_SECONDS)
     if segments:
         vectors = [extract_embedding(s.samples, sr) for s in segments]
@@ -54,7 +69,22 @@ def identify(waveform: np.ndarray, sr: int = SAMPLE_RATE) -> dict | None:
     rows = match_catalogue(
         vectors, top_k=AUDIO_CHECK_TOP_K, always_keep=AUDIO_CHECK_TOP_K, include=nominated
     )
-    rows, found = check_against_audio(rows, waveform, sr, times, nominated)
+    compared: list | None = None if heard is None else []
+    rows, found = check_against_audio(rows, waveform, sr, times, nominated, compared)
+    if compared:
+        names = {str(t["track_id"]): str(t["filename"]) for t in list_tracks()}
+        heard.extend(
+            {
+                "id": track_id,
+                "filename": names[track_id],
+                "fit": one.score,
+                "start": one.start,
+                "rate": one.rate,
+                "semitones": one.semitones,
+            }
+            for track_id, one in compared
+            if one.score >= WEAK_FIT and track_id in names
+        )
     if not found or not found.placed:
         return None
     return {
@@ -78,19 +108,59 @@ def _carry_on(before: tuple[float, dict], begin: float, piece: np.ndarray, sr: i
     return {**answer, "fit": found.score, "placed": True, "start": found.start, "rate": found.rate}
 
 
+def _still_heard(
+    faint: dict[str, tuple[float, dict]],
+    heard: list[dict],
+    answer: dict | None,
+    begin: float,
+    piece: np.ndarray,
+    sr: int,
+) -> list[dict]:
+    """Tracks heard shortly before that weren't found this time, if they still fit where
+    they should be by now."""
+    placed = {one["id"]: one for one in heard}
+    out = []
+    for track_id, (earlier, last) in list(faint.items()):
+        if begin - earlier > _WEAK_GAP_SECONDS:
+            del faint[track_id]
+            continue
+        if track_id in placed or (answer and answer["id"] == track_id):
+            continue
+        start = last["start"] + (begin - earlier) * last["rate"]
+        found = follow(track_id, piece, sr, start, last["rate"], last["semitones"])
+        if found and found.score >= WEAK_FIT:
+            out.append({**last, "fit": found.score, "start": found.start, "rate": found.rate})
+    return out
+
+
 def scan(
     waveform: np.ndarray,
     sr: int = SAMPLE_RATE,
     identify: Callable[..., dict | None] = identify,
+    hits: list | None = None,
 ) -> Iterator[tuple[float, float, dict | None]]:
     """Identify the clip window by window. ``identify`` searches the catalogue; it is
-    only needed where the track of the window before can't be followed."""
+    only needed where the track of the window before can't be followed. Give ``hits``
+    a list to collect what ``weak_sections`` needs: the search is then also made now and
+    then while a track is followed, as another may be playing under it."""
     playing = None
+    since = 0  # windows since the last search
+    faint: dict[str, tuple[float, dict]] = {}  # where each track was last heard
     for begin, end in windows(waveform.size / sr):
         piece = waveform[int(begin * sr) : int(end * sr)]
         answer = _carry_on(playing, begin, piece, sr) if playing else None
-        if answer is None:
-            answer = identify(piece, sr)
+        since += 1
+        if hits is None:
+            answer = answer or identify(piece, sr)
+        else:
+            heard: list = []
+            if answer is None or since >= _LISTEN_EVERY:
+                searched = identify(piece, sr, heard)
+                answer = answer or searched
+                since = 0
+            heard += _still_heard(faint, heard, answer, begin, piece, sr)
+            faint.update((one["id"], (begin, one)) for one in heard)
+            hits.extend((begin, end, one) for one in heard)
         playing = (begin, answer) if answer and answer["fit"] >= CONFIDENT_FIT else None
         yield begin, end, answer
 
@@ -143,11 +213,92 @@ def trim(found: list[dict], waveform: np.ndarray, sr: int = SAMPLE_RATE) -> list
     return out
 
 
+def weak_sections(hits: list[tuple[float, float, dict]]) -> list[dict]:
+    """Sections made of weak fits that line up, from ``(begin, end, hit)`` windows."""
+    lines: list[list[tuple[float, float, dict]]] = []
+    for begin, end, hit in sorted(hits, key=lambda h: h[0]):
+        for line in lines:
+            earlier, _, last = line[-1]
+            if (
+                last["id"] == hit["id"]
+                and 0 < begin - earlier <= _WEAK_GAP_SECONDS
+                and last["semitones"] == hit["semitones"]
+                and abs(last["rate"] - hit["rate"]) <= _WEAK_RATE_STEP
+                and abs(last["start"] + (begin - earlier) * last["rate"] - hit["start"])
+                <= _WEAK_DRIFT_SECONDS
+            ):
+                line.append((begin, end, hit))
+                break
+        else:
+            lines.append([(begin, end, hit)])
+    found = []
+    for line in lines:
+        if len(line) < WEAK_WINDOWS or line[-1][1] - line[0][0] < WEAK_SECONDS:
+            continue
+        (begin, _, first), (last_begin, end, last) = line[0], line[-1]
+        found.append(
+            {
+                "reference_id": first["id"],
+                "filename": first["filename"],
+                "query_begin": begin,
+                "query_end": end,
+                "reference_begin": first["start"],
+                "reference_end": last["start"] + (end - last_begin) * last["rate"],
+                "rate": first["rate"],
+                "semitones": first["semitones"],
+                "fit": max(h["fit"] for _, _, h in line),
+                "weak": True,
+            }
+        )
+    return found
+
+
+def add_weak(found: list[dict], hits: list[tuple[float, float, dict]]) -> list[dict]:
+    """``found`` with the weak sections of ``hits``. One that overlaps a section of its
+    own track becomes part of it."""
+    out = [{**s, "weak": False} for s in found]
+    for new in weak_sections(hits):
+        for old in out:
+            if (
+                old["reference_id"] == new["reference_id"]
+                and new["query_begin"] <= old["query_end"]
+                and old["query_begin"] <= new["query_end"]
+            ):
+                # Less than a window more is only the edge that ``trim`` cut off.
+                if new["query_begin"] < old["query_begin"] - WINDOW_SECONDS:
+                    old["query_begin"] = new["query_begin"]
+                    old["reference_begin"] = new["reference_begin"]
+                if new["query_end"] > old["query_end"] + WINDOW_SECONDS:
+                    old["query_end"] = new["query_end"]
+                    old["reference_end"] = new["reference_end"]
+                old["fit"] = max(old["fit"], new["fit"])
+                break
+        else:
+            out.append(new)
+    # A track that is looped or jumps can be in two sections at once: list it once.
+    merged: list[dict] = []
+    for section in sorted(out, key=lambda s: s["query_begin"]):
+        for old in merged:
+            if old["reference_id"] == section["reference_id"] and section["query_begin"] <= old["query_end"]:
+                if section["query_end"] > old["query_end"]:
+                    old["query_end"] = section["query_end"]
+                    old["reference_end"] = max(old["reference_end"], section["reference_end"])
+                old["fit"] = max(old["fit"], section["fit"])
+                old["weak"] = old["weak"] and section["weak"]
+                break
+        else:
+            merged.append(section)
+    return merged
+
+
 def sections(
-    answers: list[tuple[float, float, dict | None]], waveform: np.ndarray, sr: int = SAMPLE_RATE
+    answers: list[tuple[float, float, dict | None]],
+    waveform: np.ndarray,
+    sr: int = SAMPLE_RATE,
+    hits: list | None = None,
 ) -> list[dict]:
     """What ``scan`` heard, as the app lists it."""
-    return trim(merge_overlaps(join(answers)), waveform, sr)
+    return add_weak(trim(merge_overlaps(join(answers)), waveform, sr), hits or [])
 
 
 def join(answers: Iterable[tuple[float, float, dict | None]], least_fit: float = PLACED_FIT) -> list[dict]:

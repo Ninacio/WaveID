@@ -186,7 +186,7 @@ curl -X POST "http://localhost:8000/ingest-track" \
 
 ### `POST /query`
 
-Identify an unknown audio clip. Max file size: 50 MB; max duration: 10 minutes (the same for `/query/mix`). Upload a short clip; the server returns top-k matches ranked by how well the clip follows each track in time order, blended with a small nearest-neighbour score.
+Identify an unknown audio clip. Max file size: 150 MB; max duration: 60 minutes (the same for `/query/mix`), so a whole DJ set fits as MP3. Upload a short clip; the server returns top-k matches ranked by how well the clip follows each track in time order, blended with a small nearest-neighbour score.
 
 **Example:**
 

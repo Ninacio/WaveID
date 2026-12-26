@@ -16,7 +16,7 @@ export function FileDropzone({
   file,
   onFile,
   disabled,
-  hint = "WAV, MP3, or AU · max 50 MB",
+  hint = "WAV, MP3, or AU · max 150 MB",
 }: {
   file: File | null
   onFile: (file: File | null) => void

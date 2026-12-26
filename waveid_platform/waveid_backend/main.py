@@ -17,11 +17,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+import time
 from pathlib import Path
 from uuid import uuid4
 
 import numpy as np
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 from fastapi import (
     Depends,
     FastAPI,
@@ -285,9 +287,13 @@ class MixSection(BaseModel):
     confidence_label: str
 
 
-class MixResponse(BaseModel):
+class MixProgress(BaseModel):
+    """One line of the reply to ``POST /query/mix``."""
+
     query_duration: float
     sections: list[MixSection]
+    heard: float  # seconds of the clip listened to so far
+    done: bool
 
 
 class AuthVerifyRequest(BaseModel):
@@ -462,6 +468,10 @@ def _detect_duplicate(
     return best_track
 
 
+# Held while the catalogue is changed, and by a mix scan while it reads it off the loop.
+_catalogue_lock = threading.Lock()
+_PROGRESS_SECONDS = 3.0
+
 # One at a time: preparing an hour-long track takes about 2 GB of memory.
 _preparing = threading.Lock()
 
@@ -532,26 +542,30 @@ async def ingest_track(
         "isrc": isrc or "",
         "tags": tags or "",
     }
-    track_id = add_track(
-        safe_filename, duration_seconds, sr, MODEL_VERSION, metadata=metadata
-    )
+    _catalogue_lock.acquire()
+    try:
+        track_id = add_track(
+            safe_filename, duration_seconds, sr, MODEL_VERSION, metadata=metadata
+        )
 
-    embedding_ids = add_reference_embeddings(embeddings)
-    segment_records = [
-        {
-            "start_time": start,
-            "end_time": end,
-            "embedding_id": embedding_id,
-        }
-        for (start, end), embedding_id in zip(times, embedding_ids)
-    ]
-    add_segments(track_id, segment_records)
-    landmarks.add_fingerprint(track_id, peaks)
+        embedding_ids = add_reference_embeddings(embeddings)
+        segment_records = [
+            {
+                "start_time": start,
+                "end_time": end,
+                "embedding_id": embedding_id,
+            }
+            for (start, end), embedding_id in zip(times, embedding_ids)
+        ]
+        add_segments(track_id, segment_records)
+        landmarks.add_fingerprint(track_id, peaks)
 
-    REFERENCE_DIR.mkdir(parents=True, exist_ok=True)
-    ext = Path(safe_filename).suffix.lower()
-    reference_path = REFERENCE_DIR / f"{track_id}{ext}"
-    reference_path.write_bytes(contents)
+        REFERENCE_DIR.mkdir(parents=True, exist_ok=True)
+        ext = Path(safe_filename).suffix.lower()
+        reference_path = REFERENCE_DIR / f"{track_id}{ext}"
+        reference_path.write_bytes(contents)
+    finally:
+        _catalogue_lock.release()
 
     message = f"Ingested {safe_filename}"
     if duplicate_of is not None:
@@ -618,6 +632,26 @@ async def identify_global(
     return _identify_to_response(result)
 
 
+def _decode_clip(contents: bytes, filename: str) -> tuple[np.ndarray, int]:
+    return load_audio_from_bytes(
+        contents,
+        filename=filename,
+        target_sr=SAMPLE_RATE,
+        mono=MONO,
+        normalize=NORMALIZE,
+        max_duration_seconds=MAX_DURATION_SECONDS,
+    )
+
+
+def _embed_clip(waveform: np.ndarray, sr: int) -> tuple[list, list[tuple[float, float]]]:
+    """An embedding for each segment of a clip, and when the segment is."""
+    segments = segment_audio(waveform, sr, SEGMENT_SECONDS, HOP_SECONDS)
+    if not segments:
+        return [extract_embedding(waveform, sr)], [(0.0, float(waveform.size / sr) if sr else 0.0)]
+    embeddings = [extract_embedding(segment.samples, sr) for segment in segments]
+    return embeddings, [(s.start_time, s.end_time) for s in segments]
+
+
 @app.post("/query", response_model=QueryResponse)
 @limiter.limit(RATE_LIMIT_DEFAULT)
 async def query_clip(
@@ -629,27 +663,13 @@ async def query_clip(
     contents = await read_bounded_upload(file, max_bytes)
     safe_filename = validate_upload(file.filename or "", contents)
 
+    # Decoding and embedding a long clip takes a while, so it runs off the event loop.
     try:
-        waveform, sr = load_audio_from_bytes(
-            contents,
-            filename=safe_filename,
-            target_sr=SAMPLE_RATE,
-            mono=MONO,
-            normalize=NORMALIZE,
-            max_duration_seconds=MAX_DURATION_SECONDS,
-        )
+        waveform, sr = await run_in_threadpool(_decode_clip, contents, safe_filename)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    query_segments = segment_audio(waveform, sr, SEGMENT_SECONDS, HOP_SECONDS)
-    if query_segments:
-        segment_embeddings = [
-            extract_embedding(segment.samples, sr) for segment in query_segments
-        ]
-        query_seg_times = [(s.start_time, s.end_time) for s in query_segments]
-    else:
-        segment_embeddings = [extract_embedding(waveform, sr)]
-        query_seg_times = [(0.0, float(waveform.size / sr) if sr else 0.0)]
+    segment_embeddings, query_seg_times = await run_in_threadpool(_embed_clip, waveform, sr)
     query_embedding = np.mean(np.array(segment_embeddings, dtype=float), axis=0).tolist()
     query_duration = query_seg_times[-1][1] if query_seg_times else 0.0
 
@@ -767,50 +787,76 @@ async def query_clip(
     )
 
 
-@app.post("/query/mix", response_model=MixResponse)
+@app.post("/query/mix", response_class=StreamingResponse)
 @limiter.limit(RATE_LIMIT_DEFAULT)
-async def query_mix(request: Request, file: UploadFile = File(...)) -> MixResponse:
+async def query_mix(request: Request, file: UploadFile = File(...)) -> StreamingResponse:
     """List every catalogue track heard in a clip, such as a DJ mix, and when."""
     contents = await read_bounded_upload(file, MAX_UPLOAD_MB * 1024 * 1024)
     safe_filename = validate_upload(file.filename or "", contents)
     try:
-        waveform, sr = load_audio_from_bytes(
-            contents,
-            filename=safe_filename,
-            target_sr=SAMPLE_RATE,
-            mono=MONO,
-            normalize=NORMALIZE,
-            max_duration_seconds=MAX_DURATION_SECONDS,
-        )
+        waveform, sr = await run_in_threadpool(_decode_clip, contents, safe_filename)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     duration = float(waveform.size / sr)
-    answers = []
-    for answer in mix.scan(waveform, sr):
-        answers.append(answer)
-        # A long mix takes a while: let other requests through between windows.
-        await asyncio.sleep(0)
-
-    names = {a["id"]: a["filename"] for _, _, a in answers if a}
-    return MixResponse(
-        query_duration=duration,
-        sections=[
-            MixSection(
-                track_id=s["reference_id"],
-                filename=names[s["reference_id"]],
-                query_start=s["query_begin"],
-                query_end=s["query_end"],
-                ref_start=max(0.0, s["reference_begin"]),
-                ref_end=max(0.0, s["reference_end"]),
-                rate=s["rate"],
-                semitones=s["semitones"],
-                fit=s["fit"],
-                confidence_label="high" if s["fit"] >= CONFIDENT_FIT else "medium",
-            )
-            for s in mix.sections(answers, waveform, sr)
-        ],
+    return StreamingResponse(
+        _scan_lines(request, waveform, sr), media_type="application/x-ndjson"
     )
+
+
+async def _scan_lines(request: Request, waveform: np.ndarray, sr: int):
+    """Scan a clip, one JSON line at a time: what has been heard so far every few
+    seconds, then the finished list with ``done`` true."""
+    duration = float(waveform.size / sr)
+    answers: list = []
+    hits: list = []  # weak fits, which count if they line up
+    steps = mix.scan(waveform, sr, hits=hits)
+
+    def step():
+        with _catalogue_lock:
+            return next(steps, None)
+
+    told = time.monotonic()
+    # An empty line first, so the page has a reply to read from the start.
+    yield _mix_line([], 0.0, duration)
+    # Windows are searched off the event loop, or uploads would crawl during a long scan.
+    while (answer := await run_in_threadpool(step)) is not None:
+        answers.append(answer)
+        if await request.is_disconnected():
+            return  # nobody is waiting for the rest
+        if time.monotonic() - told >= _PROGRESS_SECONDS:
+            told = time.monotonic()
+            found = mix.add_weak(mix.merge_overlaps(mix.join(answers)), hits)
+            yield _mix_line(_mix_sections(found, answers), answer[1], duration)
+    with _catalogue_lock:
+        found = mix.sections(answers, waveform, sr, hits)
+    yield _mix_line(_mix_sections(found, answers), duration, duration, done=True)
+
+
+def _mix_line(
+    sections: list[MixSection], heard: float, duration: float, done: bool = False
+) -> str:
+    progress = MixProgress(query_duration=duration, sections=sections, heard=heard, done=done)
+    return progress.model_dump_json() + "\n"
+
+
+def _mix_sections(found: list[dict], answers: list) -> list[MixSection]:
+    names = {a["id"]: a["filename"] for _, _, a in answers if a}
+    return [
+        MixSection(
+            track_id=s["reference_id"],
+            filename=names.get(s["reference_id"]) or s["filename"],
+            query_start=s["query_begin"],
+            query_end=s["query_end"],
+            ref_start=max(0.0, s["reference_begin"]),
+            ref_end=max(0.0, s["reference_end"]),
+            rate=s["rate"],
+            semitones=s["semitones"],
+            fit=s["fit"],
+            confidence_label="low" if s["weak"] else "high" if s["fit"] >= CONFIDENT_FIT else "medium",
+        )
+        for s in found
+    ]
 
 
 @app.get("/catalogue", response_model=list[CatalogueTrack])
@@ -887,18 +933,19 @@ async def delete_catalogue_track(
 ) -> dict[str, str | int]:
     """Delete a single track, its segments, embeddings, and stored audio."""
     safe_id = validate_track_id(track_id)
-    summary = delete_track(safe_id)
-    if summary is None:
-        raise HTTPException(status_code=404, detail="Track not found.")
+    with _catalogue_lock:
+        summary = delete_track(safe_id)
+        if summary is None:
+            raise HTTPException(status_code=404, detail="Track not found.")
 
-    embedding_ids = [str(e) for e in summary.get("embedding_ids", [])]
-    removed = remove_embeddings(embedding_ids)
-    landmarks.remove_track(safe_id)
+        embedding_ids = [str(e) for e in summary.get("embedding_ids", [])]
+        removed = remove_embeddings(embedding_ids)
+        landmarks.remove_track(safe_id)
 
-    if REFERENCE_DIR.exists():
-        for ref in REFERENCE_DIR.glob(f"{safe_id}.*"):
-            if ref.is_file():
-                ref.unlink()
+        if REFERENCE_DIR.exists():
+            for ref in REFERENCE_DIR.glob(f"{safe_id}.*"):
+                if ref.is_file():
+                    ref.unlink()
 
     return {
         "message": f"Deleted {summary.get('filename', safe_id)}",
@@ -914,12 +961,13 @@ async def reset_catalogue_endpoint(
     _: None = Depends(_require_api_key_when_configured),
 ) -> dict[str, str]:
     """Wipe all ingested tracks and embeddings. Requires a valid API key."""
-    reset_catalogue(persist=True)
-    reset_search(persist=True)
-    landmarks.reset_state(persist=True)
-    for folder in (REFERENCE_DIR, QUERY_DIR):
-        if folder.exists():
-            for f in folder.iterdir():
-                if f.is_file():
-                    f.unlink()
+    with _catalogue_lock:
+        reset_catalogue(persist=True)
+        reset_search(persist=True)
+        landmarks.reset_state(persist=True)
+        for folder in (REFERENCE_DIR, QUERY_DIR):
+            if folder.exists():
+                for f in folder.iterdir():
+                    if f.is_file():
+                        f.unlink()
     return {"message": "Catalogue cleared."}

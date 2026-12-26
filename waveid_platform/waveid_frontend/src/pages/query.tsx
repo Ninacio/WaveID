@@ -301,7 +301,7 @@ export function QueryPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <FileDropzone
-                hint="WAV, MP3, or AU · max 50 MB and 10 minutes"
+                hint="WAV, MP3, or AU · max 150 MB and 60 minutes"
                 file={file}
                 onFile={setFile}
                 disabled={catalogueMutation.isPending}

@@ -360,19 +360,29 @@ def locate_best(
     waveform: np.ndarray,
     sr: int,
     times: list[tuple[float, float]],
+    heard: list | None = None,
 ) -> tuple[int, Alignment | None]:
     """Compare a clip with the best-ranked tracks and return the position of the one it
     really comes from. The first is kept unless another fits and it does not, or stands
-    out from all the rest. Each track is held to the cut-offs for its own length."""
+    out from all the rest. Each track is held to the cut-offs for its own length.
+    Give ``heard`` a list to have every track compared, and ``(id, how it fitted)``
+    added to it."""
     if not track_ids:
         return 0, None
     cache: dict = {}
     first = locate(track_ids[0], waveform, sr, times, cache)
-    if len(track_ids) == 1 or (first and first.score >= first.confident_fit):
+    sure = bool(first and first.score >= first.confident_fit)
+    if len(track_ids) == 1 or (sure and heard is None):
+        if heard is not None and first:
+            heard.append((track_ids[0], first))
         return 0, first
     with ThreadPoolExecutor(max_workers=4) as pool:
         rest = pool.map(lambda tid: locate(tid, waveform, sr, times, cache), track_ids[1:])
         found = [first, *rest]
+    if heard is not None:
+        heard.extend((tid, one) for tid, one in zip(track_ids, found) if one)
+    if sure:
+        return 0, first
     fits = [f.score if f else 0.0 for f in found]
     for position, one in enumerate(found):
         if one and one.score >= one.confident_fit:
@@ -477,13 +487,15 @@ def check_against_audio(
     sr: int,
     times: list[tuple[float, float]],
     nominated: Sequence[str] = (),
+    heard: list | None = None,
 ) -> tuple[list[dict[str, object]], Alignment | None]:
     """Settle the embedding ranking with the audio: move the track that really fits to
     the front of ``rows`` (from ``match_catalogue``) and return how the clip fits it.
-    ``nominated`` tracks (from ``landmarks``) are compared as well."""
+    ``nominated`` tracks (from ``landmarks``) are compared as well. See ``locate_best``
+    for ``heard``."""
     ids = [str(row["track_id"]) for row in rows]
     shortlist = candidates(ids, nominated)
-    winner, found = locate_best(shortlist, waveform, sr, times)
+    winner, found = locate_best(shortlist, waveform, sr, times, heard)
     winner = ids.index(shortlist[winner]) if shortlist else 0
     if winner == 0:
         return rows, found

@@ -17,7 +17,6 @@ from scipy.signal import stft
 
 from scripts.isolated_index import isolated_index
 from waveid_backend import main
-from waveid_backend.config import MAX_DURATION_SECONDS
 from waveid_backend.services import catalogue, spectrum
 
 SR = 16000
@@ -79,7 +78,10 @@ class LongTrackTest(_ApiTest):
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()
-        assert cls.MINUTES * 60 > MAX_DURATION_SECONDS
+        # A track may be longer than a clip is allowed to be.
+        clips = mock.patch.object(main, "MAX_DURATION_SECONDS", cls.MINUTES * 60 - 120.0)
+        clips.start()
+        cls.addClassCleanup(clips.stop)
         cls.long = _music(cls.MINUTES * 60, seed=1)
         other = cls.client.post(
             "/ingest-track", files={"file": ("other.wav", _file(_music(60, seed=2)))}

@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import json
 import wave
 
 import numpy as np
@@ -170,7 +171,9 @@ def test_query_mix_lists_each_track_in_turn():
     response = _post("/query/mix", clip)
 
     assert response.status_code == 200
-    body = response.json()
+    lines = [json.loads(line) for line in response.text.splitlines()]
+    assert [line["done"] for line in lines] == [False] * (len(lines) - 1) + [True]
+    body = lines[-1]
     assert body["query_duration"] == 24
     first, second = body["sections"]
     assert (first["track_id"], second["track_id"]) == (ids[0], ids[2])

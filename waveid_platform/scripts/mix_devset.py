@@ -33,13 +33,18 @@ FIELDS = ["mix", "song", "in_catalogue", "query_begin", "query_end", "reference_
 
 
 def build_mix(
-    songs: list[tuple[int, bool]], folder: Path, rng: np.random.Generator
+    songs: list[tuple[int, bool]],
+    folder: Path,
+    rng: np.random.Generator,
+    over: list[int | None] | None = None,
+    over_db: float = 4.0,
 ) -> tuple[np.ndarray, list[dict]]:
     """Join an excerpt of each ``(number, in_catalogue)`` song. During a crossfade both
-    songs count as playing."""
+    songs count as playing. Where ``over`` names a second (catalogue) song, it plays
+    over the excerpt, ``over_db`` quieter."""
     mix = np.zeros(0, np.float32)
     answers = []
-    for number, known in songs:
+    for place, (number, known) in enumerate(songs):
         with np.load(folder / f"{number}.npz") as stored:
             song = stored["w"].astype(np.float32) / 32767
         rate = float(rng.choice(_RATES)) if rng.random() < _ALTERED_SHARE else 1.0
@@ -57,6 +62,18 @@ def build_mix(
             mix[-fade:] *= np.cos(ramp)
             clip = clip.copy()
             clip[:fade] *= np.sin(ramp)
+        second = over[place] if over else None
+        if second is not None:
+            with np.load(folder / f"{second}.npz") as stored:
+                other = stored["w"].astype(np.float32) / 32767
+            speed = float(rng.choice(_RATES))
+            seconds = min(len(clip) / SAMPLE_RATE, len(other) / SAMPLE_RATE / speed - 0.5)
+            start = rng.uniform(0, len(other) / SAMPLE_RATE - seconds * speed - 0.25)
+            part = other[int(start * SAMPLE_RATE) : int((start + seconds * speed) * SAMPLE_RATE)]
+            part = librosa.effects.time_stretch(part, rate=speed)[: len(clip)]
+            level = 0.2 * 10 ** (-over_db / 20) / (np.sqrt(np.mean(part**2)) + 1e-9)
+            clip = clip.copy()
+            clip[: len(part)] += part * level
         at = len(mix) - fade
         mix = np.concatenate([mix, np.zeros(len(clip) - fade, np.float32)])
         mix[at:] += clip
@@ -70,6 +87,17 @@ def build_mix(
                 "rate": rate,
             }
         )
+        if second is not None:
+            answers.append(
+                {
+                    "song": second,
+                    "in_catalogue": 1,
+                    "query_begin": round(at / SAMPLE_RATE, 3),
+                    "query_end": round((at + len(part)) / SAMPLE_RATE, 3),
+                    "reference_begin": round(float(start), 3),
+                    "rate": speed,
+                }
+            )
     return (mix / max(1.0, np.abs(mix).max())).astype(np.float32), answers
 
 
@@ -81,23 +109,30 @@ def main() -> int:
     parser.add_argument("--excerpts", type=int, default=8, help="Songs in each mix.")
     parser.add_argument("--noise-db", type=float, help="Add white noise this far below the music.")
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--left-out", type=float, default=_LEFT_OUT_SHARE, help="Share of songs not in the catalogue.")
+    parser.add_argument("--layered", type=float, default=0.0, help="Share of excerpts with a second song over them.")
     args = parser.parse_args()
 
     numbers = sorted(int(p.stem) for p in args.songs.glob("*.npz") if p.stem.isdigit())
     wanted = args.mixes * args.excerpts
-    if len(numbers) < wanted:
+    layered = round(wanted * args.layered)
+    if len(numbers) < wanted + layered:
         print(f"Need at least {wanted} songs in {args.songs}, found {len(numbers)}.")
         return 1
     rng = np.random.default_rng(args.seed)
-    chosen = rng.permutation(numbers)[:wanted].tolist()
-    left_out = set(chosen[: round(wanted * _LEFT_OUT_SHARE)])
+    order = rng.permutation(numbers).tolist()
+    chosen, seconds = order[:wanted], order[wanted : wanted + layered]
+    left_out = set(chosen[: round(wanted * args.left_out)])
     rng.shuffle(chosen)
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
+    over: list[int | None] = [None] * wanted
+    for place, second in zip(rng.permutation(wanted)[:layered], seconds):
+        over[place] = second
     rows = []
     for i in range(args.mixes):
         songs = [(n, n not in left_out) for n in chosen[i * args.excerpts : (i + 1) * args.excerpts]]
-        mix, answers = build_mix(songs, args.songs, rng)
+        mix, answers = build_mix(songs, args.songs, rng, over[i * args.excerpts : (i + 1) * args.excerpts])
         if args.noise_db is not None:
             level = np.sqrt(np.mean(mix**2)) / 10 ** (args.noise_db / 20)
             mix = mix + (level * rng.standard_normal(len(mix))).astype(np.float32)

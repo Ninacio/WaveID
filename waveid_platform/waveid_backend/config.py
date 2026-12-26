@@ -38,8 +38,8 @@ NORMALIZE = os.getenv("WAVEID_NORMALIZE", "true").lower() in {"1", "true", "yes"
 SEGMENT_SECONDS = float(os.getenv("WAVEID_SEGMENT_SECONDS", "2.0"))
 HOP_SECONDS = float(os.getenv("WAVEID_HOP_SECONDS", "1.0"))
 # Longest clip to identify, and the largest file to upload for it.
-MAX_DURATION_SECONDS = float(os.getenv("WAVEID_MAX_DURATION_SECONDS", str(10 * 60)))
-MAX_UPLOAD_MB = int(os.getenv("WAVEID_MAX_UPLOAD_MB", "50"))
+MAX_DURATION_SECONDS = float(os.getenv("WAVEID_MAX_DURATION_SECONDS", str(60 * 60)))
+MAX_UPLOAD_MB = int(os.getenv("WAVEID_MAX_UPLOAD_MB", "150"))
 # The same for reference tracks, which may be much longer (albums, mixes, broadcasts).
 # 150 MB holds an hour of MP3 at 320 kbit/s.
 MAX_REFERENCE_SECONDS = float(

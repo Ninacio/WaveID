@@ -103,5 +103,33 @@ def _stored(songs: dict[str, np.ndarray]):
             yield
 
 
+def _hits(places: list[tuple[float, float]], track: str = "a") -> list:
+    """One weak hit per window: (when the window begins, where it puts the track)."""
+    return [
+        (begin, begin + 6, {"id": track, "filename": track, "fit": 0.3, "start": start, "rate": 1.04, "semitones": 0})
+        for begin, start in places
+    ]
+
+
+class WeakTest(unittest.TestCase):
+    def test_fits_that_move_on_with_the_clip_make_a_section(self) -> None:
+        (found,) = mix.weak_sections(_hits([(0, 50), (2, 52.1), (4, 54.2), (8, 58.3), (10, 60.4)]))
+        self.assertEqual((found["query_begin"], found["query_end"], found["weak"]), (0, 16, True))
+
+    def test_fits_scattered_over_the_track_make_none(self) -> None:
+        self.assertEqual(mix.weak_sections(_hits([(0, 50), (2, 9), (4, 120), (6, 33), (8, 70)])), [])
+
+    def test_a_line_that_is_too_short_makes_none(self) -> None:
+        self.assertEqual(mix.weak_sections(_hits([(0, 50), (2, 52.1), (4, 54.2), (6, 56.2)])), [])
+
+    def test_overlapping_sections_of_one_track_are_listed_once(self) -> None:
+        def section(begin: float, end: float, at: float) -> dict:
+            return {"reference_id": "a", "query_begin": begin, "query_end": end,
+                    "reference_begin": at, "reference_end": at + end - begin, "fit": 0.6}  # fmt: skip
+
+        (found,) = mix.add_weak([section(0, 40, 0), section(30, 60, 90)], [])
+        self.assertEqual((found["query_begin"], found["query_end"], found["reference_begin"]), (0, 60, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

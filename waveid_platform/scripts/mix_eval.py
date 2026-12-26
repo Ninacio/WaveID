@@ -120,6 +120,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Score the mix scan.")
     parser.add_argument("--songs", type=Path, default=Path("../datasets/shortlist_dev"))
     parser.add_argument("--mixes", type=Path, default=Path("../datasets/mixes_dev"))
+    parser.add_argument("--no-weak", action="store_true", help="Leave out sections made of weak fits.")
     parser.add_argument("--save", type=Path, help="Also write every mix's sections to this JSON file.")
     args = parser.parse_args()
 
@@ -139,10 +140,17 @@ def main() -> int:
         for number in sorted(answers):
             waveform, sr = sf.read(args.mixes / f"mix{number}.wav", dtype="float32")
             began = time.perf_counter()
-            sections = mix.sections(list(mix.scan(waveform, sr)), waveform, sr)
+            hits = None if args.no_weak else []
+            sections = mix.sections(list(mix.scan(waveform, sr, hits=hits)), waveform, sr, hits)
             spent += time.perf_counter() - began
             heard += len(waveform) / sr
             sections = [{**s, "song": tracks[s["reference_id"]]} for s in sections]
+            totals["weak"] += sum(s["weak"] for s in sections)
+            totals["weak_wrong"] += sum(
+                s["weak"]
+                and not any(a["song"] == s["song"] and _overlap(a, s) >= _LEAST_OVERLAP for a in answers[number])
+                for s in sections
+            )
             saved[number] = sections
             result = score(sections, answers[number])
             errors += result.pop("start_errors")
@@ -152,6 +160,7 @@ def main() -> int:
     print(f"Catalogue: {len(numbers)} songs. {len(answers)} mixes, {heard / 60:.1f} minutes.")
     print(f"Catalogue songs found: {totals['found']}/{totals['known']}")
     print(f"Wrong sections: {totals['wrong']} of {totals['sections']}")
+    print(f"Sections made of weak fits: {totals['weak']}, of which wrong: {totals['weak_wrong']}")
     print(f"Time shared by sections of different songs: {totals['shared_seconds']:.1f} s")
     print(f"Time right songs are listed while not playing: {totals['spill_seconds']:.1f} s")
     print(f"Time catalogue songs play alone without being listed: {totals['missed_seconds']:.1f} s")

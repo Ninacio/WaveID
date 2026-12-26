@@ -113,11 +113,11 @@ export function SettingsPage() {
           <dl className="grid grid-cols-2 gap-4 text-sm">
             <div>
               <dt className="text-muted-foreground">Max file size</dt>
-              <dd className="font-medium">50 MB</dd>
+              <dd className="font-medium">150 MB</dd>
             </div>
             <div>
               <dt className="text-muted-foreground">Max duration</dt>
-              <dd className="font-medium">10 minutes</dd>
+              <dd className="font-medium">60 minutes</dd>
             </div>
             <div>
               <dt className="text-muted-foreground">Accepted formats</dt>

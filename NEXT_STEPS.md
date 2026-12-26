@@ -129,10 +129,41 @@ from 600 generated songs (`scripts/synthetic_songs.py`), ten mixes a set, 4 core
   - The first query after a restart takes 8 s, mostly reading the index and sorting
     the peak table.
 
+## First test on real sets
+
+Two real recordings of 45 and 60 minutes, against 10 tracks, took 14 and 18 minutes to scan
+(about 19 s per minute, partly while other tests ran), far slower than on development mixes, probably because most of
+their windows match nothing and each is searched in full. Speed on real sets is the next
+thing to work on, then songs that are missed when mixed into others.
+
+### Songs playing under others
+
+A song under a louder one may never reach the cut-offs. Fits of 0.22 or more now count if
+they line up (same speed and pitch, next place in the track) for 16 s; the app shows these
+as "low". While a strong song is followed, every second window is still searched, which
+costs some of the speed-up. `mix_devset --layered 0.4 --left-out 0.4` builds the test:
+
+| Layered mixes | Songs found without, with | Wrong |
+| --- | --- | --- |
+| 16 mixes, before the 16 s minimum was set | 95, 113 of 128 | 0 |
+| 6 fresh mixes, with it | 34, 42 of 48 | 0 |
+
+The minimum was set on 40 minutes of a real set with 300 absent songs added, where runs of
+12-14 s named absent songs. With it, 24 minutes of another real recording with 290 others
+gave none. Still open:
+
+- In the first recording one absent song was named "medium" from a single 6 s window, by the
+  rule for low fits that stand out. In a mix, that rule could ask for neighbours that agree.
+- Scanning an hour in four processes at once took 9 minutes, so scanning parts of a clip
+  side by side in the app should help its speed.
+
 ## Long reference tracks
 
 Tracks may be up to 60 minutes and 150 MB (`MAX_REFERENCE_SECONDS`,
-`MAX_REFERENCE_UPLOAD_MB`). Clips stay at 10 minutes and 50 MB. Measured on generated
+`MAX_REFERENCE_UPLOAD_MB`). Clips may now be as long and as large, so that a
+whole set can be checked: an hour-long mix of development songs took 22 s for `/query`
+and 124 s for `/query/mix`, and found all 110 songs in the catalogue. `/query` still holds
+up other requests for up to 9 s at that length. The points below were measured on generated
 audio with a 4-core machine, not on real recordings. Still to do:
 
 - **Short clips are matched wrongly more often.** A long track has more places to fit by

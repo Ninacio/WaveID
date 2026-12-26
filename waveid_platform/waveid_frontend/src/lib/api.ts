@@ -120,12 +120,16 @@ export interface MixSection {
   rate: number
   semitones: number
   fit: number
-  confidence_label: "high" | "medium"
+  /** "low": heard only faintly, but in step over several pieces. */
+  confidence_label: "high" | "medium" | "low"
 }
 
 export interface MixResponse {
   query_duration: number
   sections: MixSection[]
+  /** Seconds of the clip listened to so far. */
+  heard: number
+  done: boolean
 }
 
 export interface DuplicateInfo {
@@ -212,16 +216,35 @@ export async function queryClip(file: File): Promise<QueryResponse> {
   )
 }
 
-export async function queryMix(file: File): Promise<MixResponse> {
+/** The reply comes a line at a time: `onProgress` gets each one before the last. */
+export async function queryMix(
+  file: File,
+  signal: AbortSignal,
+  onProgress: (progress: MixResponse) => void
+): Promise<MixResponse> {
   const form = new FormData()
   form.append("file", file)
-  return handle(
-    await fetch(`${API_BASE}/query/mix`, {
-      method: "POST",
-      headers: authHeaders(),
-      body: form,
-    })
-  )
+  const res = await fetch(`${API_BASE}/query/mix`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: form,
+    signal,
+  })
+  if (!res.ok || !res.body) return handle(res)
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let rest = ""
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    const lines = (rest + value).split("\n")
+    rest = lines.pop() ?? ""
+    for (const line of lines) {
+      const progress = JSON.parse(line) as MixResponse
+      if (progress.done) return progress
+      onProgress(progress)
+    }
+  }
+  throw new Error("The scan stopped before it finished.")
 }
 
 export async function getIdentifyStatus(): Promise<IdentifyStatus> {
