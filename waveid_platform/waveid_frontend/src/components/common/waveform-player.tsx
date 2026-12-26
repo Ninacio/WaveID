@@ -3,6 +3,7 @@ import WaveSurfer from "wavesurfer.js"
 import { Loader2, Pause, Play } from "lucide-react"
 
 import { audioContext, audioOutput } from "@/lib/audio"
+import { jumpExactly } from "@/lib/exact-jumps"
 import { formatDuration } from "@/lib/format"
 import { useTheme } from "@/components/theme/theme-provider"
 import { Button } from "@/components/ui/button"
@@ -15,6 +16,14 @@ function themeColors() {
     progressColor: color("--primary"),
     cursorColor: color("--foreground"),
   }
+}
+
+/** All of it is needed to draw it. */
+async function download(src: string, signal: AbortSignal): Promise<File> {
+  const response = await fetch(src, { signal })
+  if (!response.ok) throw new Error("Could not load audio.")
+  const sound = await response.blob()
+  return new File([sound], sound.type.includes("wav") ? "track.wav" : "track", { type: sound.type })
 }
 
 export function WaveformPlayer({
@@ -38,15 +47,11 @@ export function WaveformPlayer({
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!containerRef.current) return
+    if (!containerRef.current || (!file && !src)) return
 
     let objectUrl: string | null = null
-    let audioUrl = src ?? ""
-    if (file) {
-      objectUrl = URL.createObjectURL(file)
-      audioUrl = objectUrl
-    }
-    if (!audioUrl) return
+    let release: (() => void) | null = null
+    const closed = new AbortController()
 
     setLoading(true)
     setError(null)
@@ -58,7 +63,6 @@ export function WaveformPlayer({
       barWidth: 3,
       barGap: 2,
       barRadius: 3,
-      url: audioUrl,
     })
     wsRef.current = ws
     // Through the shared output, so the plates can move to it.
@@ -78,8 +82,23 @@ export function WaveformPlayer({
     ws.on("pause", () => setPlaying(false))
     ws.on("finish", () => setPlaying(false))
 
+    const open = async () => {
+      const sound = file ?? (await download(src!, closed.signal))
+      if (closed.signal.aborted) return
+      release = jumpExactly(ws.getMediaElement() as HTMLAudioElement, sound)
+      objectUrl = URL.createObjectURL(sound)
+      await ws.load(objectUrl)
+    }
+    open().catch(() => {
+      if (closed.signal.aborted) return
+      setError("Could not load audio.")
+      setLoading(false)
+    })
+
     return () => {
+      closed.abort()
       ws.destroy()
+      release?.()
       wsRef.current = null
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
