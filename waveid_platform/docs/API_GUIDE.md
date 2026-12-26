@@ -122,7 +122,7 @@ All routes are defined in `waveid_backend/main.py`.
 | `POST` | `/auth/verify` | Validate an API key | No (but server must have key configured) |
 | `POST` | `/ingest-track` | Upload and index a reference track | Only if `WAVEID_REQUIRE_API_KEY=true` |
 | `POST` | `/query` | Identify an unknown audio clip | No |
-| `POST` | `/query/mix` | List every catalogue track heard in a clip, with times; replies one JSON line at a time, the last with `done` true | No |
+| `POST` | `/query/mix` | List every catalogue track heard in a clip, with times; replies one JSON line at a time, the last with `done` true and an `outline` of how loud the clip is | No |
 | `POST` | `/identify` | Look up a full track or SoundCloud link in global databases | No |
 | `GET` | `/identify/status` | Whether global identification is set up | No |
 | `GET` | `/catalogue` | List all indexed tracks | No |
@@ -168,6 +168,8 @@ All routes are defined in `waveid_backend/main.py`.
 
 Each `QueryMatch` includes `similarity`, `coverage`, `match_strength` (`strong` | `moderate` | `weak`), and per-segment alignments. The top match also has `position`: where the clip starts in the track (`start`, in seconds), its speed relative to the track (`rate`), its pitch change (`semitones`), and `repeats`, other start times where the track plays the same audio. `position` is `null` when the clip can't be placed reliably. `fit` (at most 1) says how well the clip matches the track's own audio, and decides `confidence_label`: 0.55 or more is `high`, 0.45 or more is `medium`. If the audio can't be compared, `fit` is `null` and the label falls back to the embeddings.
 
+Each section of `POST /query/mix` has its own `confidence_label`. A song that fits well in any 6 s window follows the same cut-offs. A song that is only heard faintly, such as one remixed over another beat, is listed when it lines up for 16 s or more, and is judged by the range of the voice (250 to 3000 Hz): a median fit of 0.35 or more over at least 24 s is `high`, 0.28 or more is `medium`, and the rest is left out, so no section is `low`. `fit` is always the best window's fit on the whole sound, so a `high` section can have a low `fit`.
+
 **`POST /ingest-track`** → `IngestResponse`
 
 ```typescript
@@ -176,7 +178,7 @@ Each `QueryMatch` includes `similarity`, `coverage`, `match_strength` (`strong` 
   track_id: string
   num_segments: number
   duration_seconds: number
-  duplicate_of: { track_id, filename, similarity } | null
+  duplicate_of: { track_id, filename, title, fit } | null
 }
 ```
 
@@ -222,7 +224,6 @@ The API layer in `main.py` is intentionally thin. Heavy logic lives in services.
 | `data/index/catalogue.json` | Track metadata |
 | `data/index/` | Search index (embeddings) |
 | `data/reference/` | Original uploaded audio files |
-| `data/queries/` | Saved query uploads |
 
 ---
 
@@ -346,8 +347,7 @@ When you upload a clip and click **Identify**:
 5. Search the index for similar catalogue embeddings
 6. Rank tracks; compute confidence, similarity gap, segment alignments
 7. Slide the clip along the stored audio of the best tracks (up to 5) to confirm the right one and find exactly where it starts (`services/alignment.py`)
-8. Save query file to `data/query/`
-9. Return JSON
+8. Return JSON
 
 Example response shape:
 
@@ -405,10 +405,10 @@ POST /ingest-track
 
 1. Validate file
 2. Decode and segment audio
-3. Embed each segment → add vectors to search index
-4. Save metadata to `catalogue.json`
-5. Save raw file to `data/reference/{track_id}.{ext}`
-6. Check for duplicates against existing index → return `duplicate_of` if average similarity exceeds threshold (~99%)
+3. Compare three 10-second pieces with the audio of the likeliest existing tracks → return `duplicate_of` if at least two of them fit the same track by 0.55 or more
+4. Embed each segment → add vectors to search index
+5. Save metadata to `catalogue.json`
+6. Save raw file to `data/reference/{track_id}.{ext}`
 
 ### Frontend follow-up
 
@@ -498,7 +498,7 @@ Examples: `scripts/ingest_dataset.py`, `scripts/run_evaluation.py`, `scripts/que
 | How does the UI call them? | `waveid_frontend/src/lib/api.ts` |
 | Who triggers the call? | `waveid_frontend/src/pages/` and `src/components/` |
 | What JSON comes back? | Types in `api.ts`; Pydantic models in `main.py` |
-| Where is data stored? | `data/index/`, `data/reference/`, `data/queries/` |
+| Where is data stored? | `data/index/`, `data/reference/`; clips sent to `/query` are not kept |
 | Why did a request fail? | Backend terminal log; response `detail` field |
 | Why is global identification off? | http://localhost:8000/identify/status, then "Settings and Keys" in `README.md` |
 | Interactive testing? | http://localhost:8000/docs |

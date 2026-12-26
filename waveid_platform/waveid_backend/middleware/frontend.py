@@ -12,9 +12,11 @@ import mimetypes
 from pathlib import Path
 
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, Response
-from starlette.types import ASGIApp
+from starlette.staticfiles import StaticFiles
+from starlette.types import ASGIApp, Scope
 
 # Windows can map these to the wrong type in the registry, and browsers refuse
 # scripts with the wrong type because we send "nosniff".
@@ -37,6 +39,21 @@ def _is_page(path: str) -> bool:
     if any(path == p or path.startswith(f"{p}/") for p in _NON_PAGE_PREFIXES):
         return False
     return not (path.startswith("/catalogue/") and path.endswith("/audio"))
+
+
+class _BuiltFiles(StaticFiles):
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if response.status_code in {200, 304}:
+            # Their names change with their contents, so a copy never goes out of date.
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
+def built_files(folder: Path) -> ASGIApp:
+    """The scripts, styles and fonts of the build, compressed on their way out. The rest of
+    the app isn't: compression would hold back the lines that a mix scan sends as it goes."""
+    return GZipMiddleware(_BuiltFiles(directory=folder), minimum_size=1000)
 
 
 class FrontendMiddleware(BaseHTTPMiddleware):

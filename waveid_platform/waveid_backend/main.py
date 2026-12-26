@@ -19,7 +19,6 @@ import logging
 import threading
 import time
 from pathlib import Path
-from uuid import uuid4
 
 import numpy as np
 from fastapi.concurrency import run_in_threadpool
@@ -37,7 +36,6 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -47,10 +45,8 @@ from .config import (
     API_KEY_CONFIGURED,
     ACOUSTID_CONFIGURED,
     AUDIO_CHECK_TOP_K,
-    CONFIDENT_FIT,
     CORS_ORIGINS,
-    DUPLICATE_SAMPLE_SEGMENTS,
-    DUPLICATE_THRESHOLD,
+    DUPLICATE_FIT,
     HOP_SECONDS,
     MAX_DURATION_SECONDS,
     MAX_REFERENCE_SECONDS,
@@ -71,7 +67,7 @@ from .config import (
     SAMPLE_RATE,
     SEGMENT_SECONDS,
 )
-from .middleware.frontend import FrontendMiddleware
+from .middleware.frontend import FrontendMiddleware, built_files
 from .middleware.security_headers import SecurityHeadersMiddleware
 from .security.auth import verify_api_key_value
 from .security.validation import read_bounded_upload, validate_track_id, validate_upload
@@ -82,7 +78,6 @@ from .services.catalogue import (
     add_segments,
     add_track,
     delete_track,
-    embedding_to_track_map,
     get_track,
     list_tracks,
     reference_audio_path,
@@ -100,10 +95,11 @@ from .services.identify import (
 from .services.chromaprint_id import fpcalc_available
 from .services.integrity import damaged_tracks
 from .services.ranking import match_catalogue
-from .services.search import add_reference_embeddings, query_similar_many
+from .services.search import add_reference_embeddings
 from .services.search import remove_embeddings
 from .services.search import reset_state as reset_search
 from .services.segmentation import segment_audio
+from .services.song_details import read_details
 
 logger = logging.getLogger(__name__)
 
@@ -174,7 +170,7 @@ async def _startup() -> None:
 
 _ASSETS_DIR = _STATIC_DIR / "assets"
 if _ASSETS_DIR.is_dir():
-    app.mount("/assets", StaticFiles(directory=str(_ASSETS_DIR)), name="assets")
+    app.mount("/assets", built_files(_ASSETS_DIR), name="assets")
 
 
 @app.get("/")
@@ -187,7 +183,9 @@ async def root(request: Request) -> dict[str, str]:
 class DuplicateInfo(BaseModel):
     track_id: str
     filename: str
-    similarity: float
+    title: str = ""
+    # How well the new track's audio fits this one's, at most 1.
+    fit: float
 
 
 class IngestResponse(BaseModel):
@@ -294,6 +292,8 @@ class MixProgress(BaseModel):
     sections: list[MixSection]
     heard: float  # seconds of the clip listened to so far
     done: bool
+    # How loud the clip is along its length, 0 to 1; only on the last line.
+    outline: list[float] = Field(default_factory=list)
 
 
 class AuthVerifyRequest(BaseModel):
@@ -418,62 +418,63 @@ async def auth_verify(request: Request, body: AuthVerifyRequest) -> AuthVerifyRe
     raise HTTPException(status_code=401, detail="Invalid API key.")
 
 
-def _detect_duplicate(
-    segment_embeddings: list[list[float]],
-) -> DuplicateInfo | None:
-    """Check sampled embeddings against the existing index for a near-duplicate.
-
-    Returns the best existing track whose average similarity exceeds the
-    configured threshold, or None. Runs before the new track is indexed.
-    """
-    if not segment_embeddings:
-        return None
-
-    # Sample evenly to bound the cost on long tracks.
-    count = len(segment_embeddings)
-    if count > DUPLICATE_SAMPLE_SEGMENTS:
-        step = count / DUPLICATE_SAMPLE_SEGMENTS
-        sampled = [
-            segment_embeddings[int(i * step)] for i in range(DUPLICATE_SAMPLE_SEGMENTS)
-        ]
-    else:
-        sampled = segment_embeddings
-
-    scores: dict[str, dict[str, float | int | str]] = {}
-    closest = [matches[0] for matches in query_similar_many(sampled, top_k=1) if matches]
-    id_map = embedding_to_track_map([best["id"] for best in closest])
-    for best in closest:
-        meta = id_map.get(best["id"])
-        if meta is None:
-            continue
-        track_id = str(meta["track_id"])
-        row = scores.setdefault(
-            track_id,
-            {"filename": str(meta["filename"]), "sum": 0.0, "n": 0},
-        )
-        row["sum"] = float(row["sum"]) + float(best["score"])
-        row["n"] = int(row["n"]) + 1
-
-    best_track: DuplicateInfo | None = None
-    for track_id, row in scores.items():
-        avg = float(row["sum"]) / max(int(row["n"]), 1)
-        if avg >= DUPLICATE_THRESHOLD and (
-            best_track is None or avg > best_track.similarity
-        ):
-            best_track = DuplicateInfo(
-                track_id=track_id,
-                filename=str(row["filename"]),
-                similarity=avg,
-            )
-    return best_track
-
-
 # Held while the catalogue is changed, and by a mix scan while it reads it off the loop.
 _catalogue_lock = threading.Lock()
 _PROGRESS_SECONDS = 3.0
 
 # One at a time: preparing an hour-long track takes about 2 GB of memory.
 _preparing = threading.Lock()
+
+
+# Pieces of a new track to look for in the catalogue: how long, and how far in.
+_PIECE_SECONDS = 10.0
+_PIECE_PLACES = (0.2, 0.5, 0.8)
+_SHORTEST_PIECE = 3.0  # anything shorter fits unrelated tracks too easily
+
+
+def _pieces(waveform: np.ndarray, sr: int) -> list[np.ndarray]:
+    """The parts of a new track that ``_detect_duplicate`` looks for. Copies, so that the
+    whole track need not be kept."""
+    size = int(_PIECE_SECONDS * sr)
+    if waveform.size < _SHORTEST_PIECE * sr:
+        return []
+    if waveform.size <= size:
+        return [waveform]
+    starts = [int((waveform.size - size) * place) for place in _PIECE_PLACES]
+    return [waveform[start : start + size].copy() for start in starts]
+
+
+def _detect_duplicate(pieces: list[np.ndarray], sr: int) -> DuplicateInfo | None:
+    """The existing track that a new one is probably the same recording as, or None.
+
+    ``pieces`` of it are compared with the audio of the likeliest tracks. Most of them
+    must fit the same track, so a shared sample or loop is not enough. Runs off the event
+    loop, before the new track is stored.
+    """
+    fits: dict[str, list[float]] = {}
+    for piece in pieces:
+        # Every track that fits is counted, as the catalogue may already hold two copies.
+        heard: list[dict] = []
+        with _catalogue_lock:
+            mix.identify(piece, sr, heard)
+        for one in heard:
+            if one["fit"] >= DUPLICATE_FIT:
+                fits.setdefault(one["id"], []).append(one["fit"])
+
+    needed = len(pieces) // 2 + 1
+    likely = {track_id: found for track_id, found in fits.items() if len(found) >= needed}
+    if not likely:
+        return None
+    best = max(likely, key=lambda track_id: (len(likely[track_id]), sum(likely[track_id])))
+    track = get_track(best)
+    if track is None:  # deleted in the meantime
+        return None
+    return DuplicateInfo(
+        track_id=best,
+        filename=str(track["filename"]),
+        title=str(track.get("title") or ""),
+        fit=sum(likely[best]) / len(likely[best]),
+    )
 
 
 def _prepare_reference(contents: bytes, filename: str) -> tuple:
@@ -493,7 +494,8 @@ def _prepare_reference(contents: bytes, filename: str) -> tuple:
         embeddings = [extract_embedding(segment.samples, sr) for segment in segments]
         # Only the times are needed from here on, not every segment's audio.
         times = [(segment.start_time, segment.end_time) for segment in segments]
-        return duration, sr, times, embeddings, landmarks.fingerprint(waveform, sr)
+        peaks = landmarks.fingerprint(waveform, sr)
+        return duration, sr, times, embeddings, peaks, _pieces(waveform, sr)
 
 
 @app.post("/ingest-track", response_model=IngestResponse)
@@ -527,25 +529,30 @@ async def ingest_track(
     safe_filename = validate_upload(file.filename or "", contents, MAX_REFERENCE_UPLOAD_MB)
 
     try:
-        duration_seconds, sr, times, embeddings, peaks = await run_in_threadpool(
+        duration_seconds, sr, times, embeddings, peaks, pieces = await run_in_threadpool(
             _prepare_reference, contents, safe_filename
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # Duplicate check runs against the current index, before this track is added.
-    duplicate_of = _detect_duplicate(embeddings)
+    # Before this track is added, or it would be found to be a duplicate of itself.
+    duplicate_of = await run_in_threadpool(_detect_duplicate, pieces, sr)
 
+    details = read_details(contents, safe_filename)
     metadata = {
-        "title": title or "",
-        "artist": artist or "",
-        "isrc": isrc or "",
+        "title": title or details.title,
+        "artist": artist or details.artist,
+        "isrc": isrc or details.isrc,
         "tags": tags or "",
     }
     _catalogue_lock.acquire()
     try:
         track_id = add_track(
-            safe_filename, duration_seconds, sr, MODEL_VERSION, metadata=metadata
+            safe_filename,
+            duration_seconds,
+            sr,
+            MODEL_VERSION,
+            metadata=metadata,
         )
 
         embedding_ids = add_reference_embeddings(embeddings)
@@ -771,12 +778,6 @@ async def query_clip(
     else:
         confidence_gap = 0.0
 
-    QUERY_DIR.mkdir(parents=True, exist_ok=True)
-    query_id = uuid4().hex
-    ext = Path(safe_filename).suffix.lower()
-    query_path = QUERY_DIR / f"{query_id}{ext}"
-    query_path.write_bytes(contents)
-
     return QueryResponse(
         query_embedding=query_embedding,
         matches=matches,
@@ -830,13 +831,28 @@ async def _scan_lines(request: Request, waveform: np.ndarray, sr: int):
             yield _mix_line(_mix_sections(found, answers), answer[1], duration)
     with _catalogue_lock:
         found = mix.sections(answers, waveform, sr, hits)
-    yield _mix_line(_mix_sections(found, answers), duration, duration, done=True)
+    outline = await run_in_threadpool(_outline, waveform)
+    yield _mix_line(_mix_sections(found, answers), duration, duration, True, outline)
+
+
+def _outline(waveform: np.ndarray, parts: int = 300) -> list[float]:
+    """How loud each part of a clip is next to its loudest, to draw it by."""
+    edges = np.linspace(0, waveform.size, min(parts, waveform.size) + 1).astype(int)
+    loud = [float(np.sqrt(np.mean(np.square(waveform[a:b])))) for a, b in zip(edges, edges[1:])]
+    top = max(loud, default=0.0) or 1.0
+    return [round(value / top, 2) for value in loud]
 
 
 def _mix_line(
-    sections: list[MixSection], heard: float, duration: float, done: bool = False
+    sections: list[MixSection],
+    heard: float,
+    duration: float,
+    done: bool = False,
+    outline: list[float] | None = None,
 ) -> str:
-    progress = MixProgress(query_duration=duration, sections=sections, heard=heard, done=done)
+    progress = MixProgress(
+        query_duration=duration, sections=sections, heard=heard, done=done, outline=outline or []
+    )
     return progress.model_dump_json() + "\n"
 
 
@@ -853,7 +869,7 @@ def _mix_sections(found: list[dict], answers: list) -> list[MixSection]:
             rate=s["rate"],
             semitones=s["semitones"],
             fit=s["fit"],
-            confidence_label="low" if s["weak"] else "high" if s["fit"] >= CONFIDENT_FIT else "medium",
+            confidence_label=s["confidence"],
         )
         for s in found
     ]
@@ -965,6 +981,7 @@ async def reset_catalogue_endpoint(
         reset_catalogue(persist=True)
         reset_search(persist=True)
         landmarks.reset_state(persist=True)
+        # Clips are no longer kept, but earlier versions stored every one.
         for folder in (REFERENCE_DIR, QUERY_DIR):
             if folder.exists():
                 for f in folder.iterdir():

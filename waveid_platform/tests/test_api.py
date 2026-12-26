@@ -11,7 +11,9 @@ import soundfile as sf
 from fastapi.testclient import TestClient
 
 from scripts.isolated_index import isolated_index
+from tests.test_song_details import tag, text
 from waveid_backend import main
+from waveid_backend.middleware.frontend import built_files
 from waveid_backend.services import catalogue, landmarks, search
 
 # Not used as a context manager, so startup (which can wipe the catalogue) never runs.
@@ -103,6 +105,108 @@ def test_upload_stores_the_track():
     assert landmarks._tracks[track_id].shape[1] > 0
 
 
+def _mp3(samples: np.ndarray, *frames) -> bytes:
+    out = io.BytesIO()
+    sf.write(out, samples, RATE, format="MP3")
+    return tag(*frames) + out.getvalue()
+
+
+def _add_mp3(name: str, *frames, **details) -> str:
+    response = client.post(
+        "/ingest-track",
+        files={"file": (name, _mp3(_song(1), *frames), "audio/mpeg")},
+        data=details,
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["track_id"]
+
+
+def test_upload_takes_the_details_from_the_file():
+    _add_mp3("a.mp3", text("TIT2", "First Light"), text("TPE1", "Ada"), text("TSRC", "GBX012600001"))
+
+    [track] = client.get("/catalogue").json()
+    assert (track["title"], track["artist"], track["isrc"]) == ("First Light", "Ada", "GBX012600001")
+
+
+def test_details_given_with_the_upload_win():
+    _add_mp3("a.mp3", text("TIT2", "Tagged"), text("TPE1", "Ada"), title="Typed")
+
+    [track] = client.get("/catalogue").json()
+    assert (track["title"], track["artist"]) == ("Typed", "Ada")
+
+
+def test_filling_in_details_keeps_what_is_there():
+    track_id = _upload(_song(1), "plain.wav")
+    client.patch(f"/catalogue/{track_id}", json={"title": "Typed"})
+
+    assert catalogue.fill_details(track_id, {"title": "Tagged", "artist": "Ada"})
+    assert not catalogue.fill_details(track_id, {"title": "Other", "artist": "Bob"})
+
+    track = catalogue.get_track(track_id)
+    assert (track["title"], track["artist"]) == ("Typed", "Ada")
+
+
+def test_built_files_are_compressed_and_kept(tmp_path):
+    (tmp_path / "app-abc123.js").write_bytes(b"let a = 1;\n" * 500)
+    files = TestClient(built_files(tmp_path))
+
+    found = files.get("/app-abc123.js", headers={"Accept-Encoding": "gzip"})
+
+    assert found.headers["content-encoding"] == "gzip"
+    assert "immutable" in found.headers["cache-control"]
+    assert len(found.text) == 5500
+    assert "content-encoding" not in files.get("/app-abc123.js", headers={"Accept-Encoding": ""}).headers
+
+
+def test_different_songs_are_not_called_duplicates():
+    # Their embeddings are alike, as those of most music are.
+    answers = [_post("/ingest-track", _song(seed), f"{seed}.wav").json() for seed in range(1, 6)]
+
+    assert [answer["duplicate_of"] for answer in answers] == [None] * 5
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [
+        lambda song: song,
+        lambda song: song[5 * RATE :],
+        lambda song: 0.4 * song + 0.01 * np.random.default_rng(0).standard_normal(song.size),
+        # 5% faster, and so higher too
+        lambda song: np.interp(np.arange(0, song.size - 1, 1.05), np.arange(song.size), song),
+    ],
+    ids=["same", "trimmed", "noisy", "faster"],
+)
+def test_a_copy_of_a_stored_song_is_reported(copy):
+    _upload(_song(1), "other.wav")
+    first = _upload(_song(2, 40), "first.wav")
+    client.patch(f"/catalogue/{first}", json={"title": "First"})
+
+    body = _post("/ingest-track", copy(_song(2, 40)), "copy.wav").json()
+
+    found = body["duplicate_of"]
+    assert (found["track_id"], found["filename"], found["title"]) == (first, "first.wav", "First")
+    assert 0.55 <= found["fit"] <= 1.001
+    # It is only a warning: the copy is stored all the same.
+    assert len(client.get("/catalogue").json()) == 3
+
+
+def test_a_copy_is_still_reported_once_there_are_two():
+    stored = {_upload(_song(2, 40), "a.wav"), _upload(_song(2, 40), "b.wav")}
+
+    body = _post("/ingest-track", _song(2, 40), "c.wav").json()
+
+    assert body["duplicate_of"]["track_id"] in stored
+
+
+def test_one_shared_passage_is_not_a_duplicate():
+    _upload(_song(2, 40), "first.wav")
+    borrowed = np.concatenate([_song(3, 40), _song(2, 40)[:15 * RATE]])
+
+    body = _post("/ingest-track", borrowed, "borrowed.wav").json()
+
+    assert body["duplicate_of"] is None
+
+
 def test_upload_of_something_that_is_not_audio_stores_nothing():
     response = client.post("/ingest-track", files={"file": ("a.wav", b"not audio", "audio/wav")})
 
@@ -161,7 +265,8 @@ def test_query_names_the_track_and_the_place():
     best = body["matches"][0]
     assert best["track_id"] == ids[1]
     assert best["position"]["start"] == pytest.approx(5, abs=0.5)
-    assert len(_files(main.QUERY_DIR)) == 1
+    # The clip itself is not kept.
+    assert not main.QUERY_DIR.exists()
 
 
 def test_query_mix_lists_each_track_in_turn():
@@ -183,6 +288,9 @@ def test_query_mix_lists_each_track_in_turn():
     assert second["query_start"] == pytest.approx(12, abs=4)
     assert second["query_end"] == pytest.approx(24, abs=2)
     assert first["ref_start"] == pytest.approx(2, abs=1)
+    # The outline to draw the clip by comes once, at the end.
+    assert len(body["outline"]) == 300 and max(body["outline"]) == 1
+    assert not any(line["outline"] for line in lines[:-1])
 
 
 def test_delete_removes_everything_about_one_track():
@@ -208,7 +316,9 @@ def test_reset_removes_everything():
     for seed in (1, 2):
         _upload(_song(seed), f"song{seed}.wav")
     assert _post("/query", _song(1)[: 8 * RATE]).status_code == 200
-    assert _files(main.QUERY_DIR)
+    # Earlier versions kept every clip.
+    main.QUERY_DIR.mkdir()
+    (main.QUERY_DIR / "old.wav").write_bytes(b"clip")
 
     response = client.post("/reset-catalogue")
 

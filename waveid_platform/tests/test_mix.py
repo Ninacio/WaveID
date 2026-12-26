@@ -13,6 +13,7 @@ from unittest import mock
 
 import numpy as np
 import soundfile as sf
+from scipy.signal import butter, sosfilt
 
 from waveid_backend.services import alignment, mix
 
@@ -103,10 +104,14 @@ def _stored(songs: dict[str, np.ndarray]):
             yield
 
 
-def _hits(places: list[tuple[float, float]], track: str = "a") -> list:
+def _hits(places: list[tuple[float, float]], track: str = "a", voice: float = 0.1) -> list:
     """One weak hit per window: (when the window begins, where it puts the track)."""
     return [
-        (begin, begin + 6, {"id": track, "filename": track, "fit": 0.3, "start": start, "rate": 1.04, "semitones": 0})
+        (
+            begin,
+            begin + 6,
+            {"id": track, "filename": track, "fit": 0.3, "voice": voice, "start": start, "rate": 1.04, "semitones": 0},
+        )
         for begin, start in places
     ]
 
@@ -122,6 +127,30 @@ class WeakTest(unittest.TestCase):
     def test_a_line_that_is_too_short_makes_none(self) -> None:
         self.assertEqual(mix.weak_sections(_hits([(0, 50), (2, 52.1), (4, 54.2), (6, 56.2)])), [])
 
+    def test_confidence_follows_the_voice_and_the_length(self) -> None:
+        def label(windows: int, voice: float) -> str:
+            hits = _hits([(2 * i, 50 + 2.08 * i) for i in range(windows)], voice=voice)
+            return mix.weak_sections(hits)[0]["confidence"]
+
+        self.assertEqual(label(20, 0.1), "low")  # only the beat is the same
+        self.assertEqual(label(8, 0.5), "medium")
+        self.assertEqual(label(20, 0.5), "high")
+
+    def test_a_long_faint_line_raises_a_strong_section_of_its_track(self) -> None:
+        strong = {"reference_id": "a", "query_begin": 0, "query_end": 6, "reference_begin": 50,
+                  "reference_end": 56, "fit": 0.5}  # fmt: skip
+        hits = _hits([(2 * i, 50 + 2.08 * i) for i in range(20)], voice=0.5)
+        self.assertEqual(mix.add_weak([strong], [])[0]["confidence"], "medium")
+        self.assertEqual(mix.add_weak([strong], hits)[0]["confidence"], "high")
+
+    def test_a_faint_line_without_the_voice_only_extends_a_section(self) -> None:
+        hits = _hits([(2 * i, 50 + 2.08 * i) for i in range(20)], voice=0.25)
+        self.assertEqual(mix.add_weak([], hits), [])
+        strong = {"reference_id": "a", "query_begin": 0, "query_end": 6, "reference_begin": 50,
+                  "reference_end": 56, "fit": 0.5}  # fmt: skip
+        (found,) = mix.add_weak([strong], hits)
+        self.assertEqual((found["query_end"], found["confidence"]), (44, "medium"))
+
     def test_overlapping_sections_of_one_track_are_listed_once(self) -> None:
         def section(begin: float, end: float, at: float) -> dict:
             return {"reference_id": "a", "query_begin": begin, "query_end": end,
@@ -129,6 +158,20 @@ class WeakTest(unittest.TestCase):
 
         (found,) = mix.add_weak([section(0, 40, 0), section(30, 60, 90)], [])
         self.assertEqual((found["query_begin"], found["query_end"], found["reference_begin"]), (0, 60, 0))
+
+
+class VoiceFitTest(unittest.TestCase):
+    def test_a_voice_fits_over_another_beat_and_a_beat_alone_does_not(self) -> None:
+        def band(low: float, high: float, seed: int) -> np.ndarray:
+            return sosfilt(butter(4, (low, high), "bandpass", fs=_SR, output="sos"), _noise(seed)).astype(np.float32)
+
+        voice, beat = band(400, 2500, 1), band(120, 180, 2)
+        clip = slice(5 * _SR, 11 * _SR)
+        with _stored({"song": voice + beat}):
+            remix = alignment.voice_fit("song", (voice + band(120, 180, 3))[clip], _SR, 5, 1.0, 0)
+            same_beat = alignment.voice_fit("song", (band(400, 2500, 4) + beat)[clip], _SR, 5, 1.0, 0)
+        self.assertGreater(remix, 0.7)
+        self.assertLess(same_beat, 0.1)
 
 
 if __name__ == "__main__":

@@ -58,6 +58,7 @@ _MIN_SECONDS = 1.0
 _CACHED_SIZE = 8192  # longest transform worth keeping between tracks, about 4 minutes
 _TRACK_CACHE_BYTES = 256 * 1024 * 1024  # of tracks' transforms, kept between clips
 _FOLLOW_SECONDS = 0.5  # how far from the expected place ``follow`` looks
+_VOICE_HZ = 250.0, 3000.0  # where singing is, and little of the drums and bass
 _FOLLOW_STEPS = np.arange(-0.01, 0.0101, 0.005)  # and how far from the expected speed
 
 
@@ -602,6 +603,35 @@ def fit_over_time(
     except Exception:
         logger.exception("Could not compare the clip with track %s", track_id)
         return None
+
+
+def voice_fit(
+    track_id: str, waveform: np.ndarray, sr: int, start: float, rate: float, semitones: int
+) -> float:
+    """How well a clip fits a track at one place, counting only the range of the voice.
+    Songs with the same drum pattern can fit each other by the whole sound, but not by
+    this; a remix that keeps the singing over another beat still does. 0 if it can't
+    be compared."""
+    path = reference_audio_path(track_id)
+    if path is None:
+        return 0.0
+    try:
+        track = _track_features(path, path.stat().st_mtime_ns, sr)
+        clip = _stretch(features(waveform, sr), rate)
+        at = int(round(start * sr / _HOP))
+        begin, end = max(0, -at), min(clip.shape[1], track.shape[1] - at)
+        # Less than half inside the track is too little to judge by.
+        if end - begin < clip.shape[1] / 2:
+            return 0.0
+        # Clip band b came from track band b - semitones.
+        first, last = (int(np.ceil(12 * np.log2(hz / _LOW_HZ))) for hz in _VOICE_HZ)
+        first, last = max(first, -semitones), min(last, len(track), len(track) - semitones)
+        there = track[first:last, at + begin : at + end]
+        clip = clip[first + semitones : last + semitones, begin:end]
+        return float((clip * there).sum() / (np.sqrt((clip**2).sum() * (there**2).sum()) + 1e-6))
+    except Exception:
+        logger.exception("Could not compare the clip with track %s", track_id)
+        return 0.0
 
 
 def candidates(ranked: Sequence[str], nominated: Sequence[str]) -> list[str]:

@@ -119,11 +119,10 @@ PEAK_NOMINEES = int(os.getenv("WAVEID_PEAK_NOMINEES", "3"))
 # Fit a single two-second moment needs to count as lined up.
 MOMENT_FIT = float(os.getenv("WAVEID_MOMENT_FIT", "0.4"))
 
-# Duplicate detection: when ingesting, warn if an existing track exceeds this
-# average similarity against the new track's sampled segments.
-DUPLICATE_THRESHOLD = float(os.getenv("WAVEID_DUPLICATE_THRESHOLD", "0.9"))
-# Max segments sampled from a new track when checking for duplicates.
-DUPLICATE_SAMPLE_SEGMENTS = int(os.getenv("WAVEID_DUPLICATE_SAMPLE_SEGMENTS", "32"))
+# Duplicate detection: a new track is a likely duplicate if most of the pieces taken
+# from it fit an existing track's audio this well. On 11 songs, different ones stayed
+# below 0.25, and noisy, sped-up or trimmed copies were above 0.6.
+DUPLICATE_FIT = float(os.getenv("WAVEID_DUPLICATE_FIT", "0.55"))
 
 # Security / auth (never commit real values; use .env locally)
 API_KEY: str = os.getenv("WAVEID_API_KEY", "").strip()

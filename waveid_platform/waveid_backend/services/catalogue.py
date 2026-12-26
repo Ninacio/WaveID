@@ -134,6 +134,21 @@ def update_track_metadata(
     return get_track(track_id)
 
 
+def fill_details(track_id: str, details: Dict[str, object]) -> bool:
+    """Fill in details that are still empty; anything already there is kept. Returns
+    whether that changed the track. The caller saves, with ``save``."""
+    _load_state()
+    track = _tracks[track_id]
+    new = {name: value for name, value in details.items() if value and not track.get(name)}
+    track.update(new)
+    return bool(new)
+
+
+def save() -> None:
+    _load_state()
+    _save_state()
+
+
 def add_segments(track_id: str, segments: List[Dict[str, object]]) -> None:
     """Record the segments extracted from a track, linking each to its fingerprint ID."""
     _load_state()
@@ -192,25 +207,6 @@ def delete_track(track_id: str) -> Dict[str, object] | None:
         "filename": str(meta.get("filename", "")),
         "embedding_ids": embedding_ids,
     }
-
-
-def embedding_to_track_map(embedding_ids: List[str]) -> Dict[str, Dict[str, object]]:
-    """Given a list of fingerprint IDs from the search index, look up which track each belongs to."""
-    _load_state()
-    lookup: Dict[str, Dict[str, object]] = {}
-    targets = set(embedding_ids)
-    if not targets:
-        return lookup
-    for segment in _segments.values():
-        emb_id = str(segment.get("embedding_id", ""))
-        if emb_id in targets:
-            track_id = str(segment["track_id"])
-            track = _tracks.get(track_id, {})
-            lookup[emb_id] = {
-                "track_id": track_id,
-                "filename": str(track.get("filename", "")),
-            }
-    return lookup
 
 
 def segments_by_track() -> Dict[str, List[Dict[str, object]]]:

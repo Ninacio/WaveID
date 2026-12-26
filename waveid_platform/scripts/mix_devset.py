@@ -22,6 +22,7 @@ from pathlib import Path
 import librosa
 import numpy as np
 import soundfile as sf
+from scipy.signal import butter, sosfilt
 
 from waveid_backend.config import SAMPLE_RATE
 
@@ -38,10 +39,12 @@ def build_mix(
     rng: np.random.Generator,
     over: list[int | None] | None = None,
     over_db: float = 4.0,
+    over_from_hz: float | None = None,
 ) -> tuple[np.ndarray, list[dict]]:
     """Join an excerpt of each ``(number, in_catalogue)`` song. During a crossfade both
     songs count as playing. Where ``over`` names a second (catalogue) song, it plays
-    over the excerpt, ``over_db`` quieter."""
+    over the excerpt, ``over_db`` quieter and without what is below ``over_from_hz``, as
+    a DJ plays the singing of one song over the beat of another."""
     mix = np.zeros(0, np.float32)
     answers = []
     for place, (number, known) in enumerate(songs):
@@ -71,6 +74,9 @@ def build_mix(
             start = rng.uniform(0, len(other) / SAMPLE_RATE - seconds * speed - 0.25)
             part = other[int(start * SAMPLE_RATE) : int((start + seconds * speed) * SAMPLE_RATE)]
             part = librosa.effects.time_stretch(part, rate=speed)[: len(clip)]
+            if over_from_hz:
+                part = sosfilt(butter(4, over_from_hz, "highpass", fs=SAMPLE_RATE, output="sos"), part)
+                part = part.astype(np.float32)
             level = 0.2 * 10 ** (-over_db / 20) / (np.sqrt(np.mean(part**2)) + 1e-9)
             clip = clip.copy()
             clip[: len(part)] += part * level
@@ -111,6 +117,7 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--left-out", type=float, default=_LEFT_OUT_SHARE, help="Share of songs not in the catalogue.")
     parser.add_argument("--layered", type=float, default=0.0, help="Share of excerpts with a second song over them.")
+    parser.add_argument("--over-from-hz", type=float, help="Take what is below this out of the second songs.")
     args = parser.parse_args()
 
     numbers = sorted(int(p.stem) for p in args.songs.glob("*.npz") if p.stem.isdigit())
@@ -132,7 +139,13 @@ def main() -> int:
     rows = []
     for i in range(args.mixes):
         songs = [(n, n not in left_out) for n in chosen[i * args.excerpts : (i + 1) * args.excerpts]]
-        mix, answers = build_mix(songs, args.songs, rng, over[i * args.excerpts : (i + 1) * args.excerpts])
+        mix, answers = build_mix(
+            songs,
+            args.songs,
+            rng,
+            over[i * args.excerpts : (i + 1) * args.excerpts],
+            over_from_hz=args.over_from_hz,
+        )
         if args.noise_db is not None:
             level = np.sqrt(np.mean(mix**2)) / 10 ** (args.noise_db / 20)
             mix = mix + (level * rng.standard_normal(len(mix))).astype(np.float32)

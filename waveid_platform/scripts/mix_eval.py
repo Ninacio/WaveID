@@ -145,6 +145,10 @@ def main() -> int:
             spent += time.perf_counter() - began
             heard += len(waveform) / sr
             sections = [{**s, "song": tracks[s["reference_id"]]} for s in sections]
+            for s in sections:
+                right = any(a["song"] == s["song"] and _overlap(a, s) >= _LEAST_OVERLAP for a in answers[number])
+                totals[s["confidence"]] += 1
+                totals[s["confidence"] + "_wrong"] += not right
             totals["weak"] += sum(s["weak"] for s in sections)
             totals["weak_wrong"] += sum(
                 s["weak"]
@@ -161,6 +165,8 @@ def main() -> int:
     print(f"Catalogue songs found: {totals['found']}/{totals['known']}")
     print(f"Wrong sections: {totals['wrong']} of {totals['sections']}")
     print(f"Sections made of weak fits: {totals['weak']}, of which wrong: {totals['weak_wrong']}")
+    for label in ("high", "medium", "low"):
+        print(f"Confidence {label}: {totals[label]} sections, of which wrong: {totals[label + '_wrong']}")
     print(f"Time shared by sections of different songs: {totals['shared_seconds']:.1f} s")
     print(f"Time right songs are listed while not playing: {totals['spill_seconds']:.1f} s")
     print(f"Time catalogue songs play alone without being listed: {totals['missed_seconds']:.1f} s")

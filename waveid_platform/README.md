@@ -163,6 +163,8 @@ Ingest a reference track. Upload an audio file (WAV, MP3, or AU). The file is se
 
 Adding an hour-long track took about half a minute and up to 2.5 GB of memory on a 4-core machine, and the server answers nothing else meanwhile. Each query that compares a clip with such a track takes several seconds, and the list of songs in a mix takes far longer. To change the limits, see `.env.example`.
 
+The title, artist and ISRC come from the ID3 tags of an MP3, or the title and artist from a file name such as `Artist - Title.mp3`. Send `title`, `artist` or `isrc` with the file to use those instead. For songs added before this was read, stop the server and run `python -m scripts.fill_song_details --write`: it fills in only what is empty, after copying `catalogue.json`.
+
 **Example:**
 
 ```bash
@@ -186,7 +188,7 @@ curl -X POST "http://localhost:8000/ingest-track" \
 
 ### `POST /query`
 
-Identify an unknown audio clip. Max file size: 150 MB; max duration: 60 minutes (the same for `/query/mix`), so a whole DJ set fits as MP3. Upload a short clip; the server returns top-k matches ranked by how well the clip follows each track in time order, blended with a small nearest-neighbour score.
+Identify an unknown audio clip. Max file size: 150 MB; max duration: 60 minutes (the same for `/query/mix`), so a whole DJ set fits as MP3. The clip is not kept. Upload a short clip; the server returns top-k matches ranked by how well the clip follows each track in time order, blended with a small nearest-neighbour score.
 
 **Example:**
 
@@ -265,7 +267,11 @@ curl "http://localhost:8000/catalogue"
     "track_id": "abc123-def456-...",
     "filename": "blues.00000.wav",
     "num_segments": 15,
-    "duration": 30.0
+    "duration": 30.0,
+    "title": "",
+    "artist": "",
+    "isrc": "",
+    "tags": []
   }
 ]
 ```
@@ -473,8 +479,10 @@ python -m scripts.mix_eval
 
 `mix_devset` joins excerpts into mixes, some changed in speed, with crossfades or cuts
 between them, and keeps a fifth of the songs out of the catalogue. `--noise-db` adds white
-noise. `mix_eval` uses a temporary catalogue and prints the songs found, wrong sections,
-overlaps and the time per minute of audio.
+noise, `--layered` plays a second song over some excerpts, and `--over-from-hz 250` takes the
+beat and bass out of those, as when one song's vocals are played over another's beat.
+`mix_eval` uses a temporary catalogue and prints the songs found, wrong sections
+for each confidence label, overlaps and the time per minute of audio.
 
 Without FMA, `python -m scripts.synthetic_songs` generates simple stand-in songs. Pass
 `--songs "../datasets/synthetic_dev"` to both commands. Use their figures to compare

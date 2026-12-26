@@ -8,7 +8,10 @@ sections of different songs overlap, the cut is made where the audio changes ove
 
 A song with another playing over it may never fit well enough in any one window. Such
 weak fits count when window after window puts it at the next spot, at the same speed
-and pitch; those sections are marked ``weak`` and may overlap others.
+and pitch; those sections are marked ``weak`` and may overlap others. How sure they are
+depends on how well the voice fits, and for how long: a remix can put another beat
+under a song, and songs with the same beat fit each other by all but the voice. Without
+the voice, a weak section can only extend a surer one of the same track.
 """
 
 from __future__ import annotations
@@ -29,8 +32,9 @@ from ..config import (
     SEGMENT_SECONDS,
 )
 from . import landmarks
-from .alignment import check_against_audio, fit_over_time, follow
+from .alignment import check_against_audio, fit_over_time, follow, voice_fit
 from .catalogue import list_tracks
+from .confidence import ConfidenceLabel
 from .embedding import extract_embedding
 from .ranking import match_catalogue
 from .segmentation import segment_audio
@@ -42,6 +46,12 @@ _CONTEXT_SECONDS = 1.0  # audio either side of an overlap that is read with it
 WEAK_FIT = 0.22  # the least a window may fit and still count towards a weak section
 WEAK_WINDOWS = 4  # how many must line up
 WEAK_SECONDS = 16.0  # and how much of the clip they must cover: shorter runs happen by chance
+# How well the voice must fit along a weak section for "medium" and "high" (the median of
+# its windows), and how long "high" must last. Below "medium" it is not listed: songs that
+# aren't there reach 0.26.
+PROBABLE_VOICE = 0.28
+CONFIDENT_VOICE = 0.35
+CONFIDENT_SECONDS = 24.0
 _AHEAD = 3  # windows searched at once while no track is followed
 _LISTEN_EVERY = 2  # windows between searches for a second song under a strong one
 _WEAK_GAP_SECONDS = 6.0  # between the starts of neighbours in a line
@@ -177,7 +187,9 @@ def scan(
                 since = 0
             heard += _still_heard(faint, heard, answer, begin, piece, sr)
             faint.update((one["id"], (begin, one)) for one in heard)
-            hits.extend((begin, end, one) for one in heard)
+            for one in heard:
+                place = one["start"], one["rate"], one["semitones"]
+                hits.append((begin, end, {**one, "voice": voice_fit(one["id"], piece, sr, *place)}))
         playing = (begin, answer) if answer and answer["fit"] >= CONFIDENT_FIT else None
         yield begin, end, answer
 
@@ -230,6 +242,19 @@ def trim(found: list[dict], waveform: np.ndarray, sr: int = SAMPLE_RATE) -> list
     return out
 
 
+_SURENESS: list[ConfidenceLabel] = ["low", "medium", "high"]
+
+
+def _surest(*labels: ConfidenceLabel) -> ConfidenceLabel:
+    return max(labels, key=_SURENESS.index)
+
+
+def _weak_confidence(voice: float, seconds: float) -> ConfidenceLabel:
+    if voice >= CONFIDENT_VOICE and seconds >= CONFIDENT_SECONDS:
+        return "high"
+    return "medium" if voice >= PROBABLE_VOICE else "low"
+
+
 def weak_sections(hits: list[tuple[float, float, dict]]) -> list[dict]:
     """Sections made of weak fits that line up, from ``(begin, end, hit)`` windows."""
     lines: list[list[tuple[float, float, dict]]] = []
@@ -253,6 +278,7 @@ def weak_sections(hits: list[tuple[float, float, dict]]) -> list[dict]:
         if len(line) < WEAK_WINDOWS or line[-1][1] - line[0][0] < WEAK_SECONDS:
             continue
         (begin, _, first), (last_begin, end, last) = line[0], line[-1]
+        voice = float(np.median([hit["voice"] for _, _, hit in line]))
         found.append(
             {
                 "reference_id": first["id"],
@@ -265,6 +291,7 @@ def weak_sections(hits: list[tuple[float, float, dict]]) -> list[dict]:
                 "semitones": first["semitones"],
                 "fit": max(h["fit"] for _, _, h in line),
                 "weak": True,
+                "confidence": _weak_confidence(voice, end - begin),
             }
         )
     return found
@@ -272,8 +299,11 @@ def weak_sections(hits: list[tuple[float, float, dict]]) -> list[dict]:
 
 def add_weak(found: list[dict], hits: list[tuple[float, float, dict]]) -> list[dict]:
     """``found`` with the weak sections of ``hits``. One that overlaps a section of its
-    own track becomes part of it."""
-    out = [{**s, "weak": False} for s in found]
+    own track becomes part of it; any other needs the voice to fit."""
+    out = [
+        {**s, "weak": False, "confidence": "high" if s["fit"] >= CONFIDENT_FIT else "medium"}
+        for s in found
+    ]
     for new in weak_sections(hits):
         for old in out:
             if (
@@ -289,6 +319,7 @@ def add_weak(found: list[dict], hits: list[tuple[float, float, dict]]) -> list[d
                     old["query_end"] = new["query_end"]
                     old["reference_end"] = new["reference_end"]
                 old["fit"] = max(old["fit"], new["fit"])
+                old["confidence"] = _surest(old["confidence"], new["confidence"])
                 break
         else:
             out.append(new)
@@ -302,10 +333,11 @@ def add_weak(found: list[dict], hits: list[tuple[float, float, dict]]) -> list[d
                     old["reference_end"] = max(old["reference_end"], section["reference_end"])
                 old["fit"] = max(old["fit"], section["fit"])
                 old["weak"] = old["weak"] and section["weak"]
+                old["confidence"] = _surest(old["confidence"], section["confidence"])
                 break
         else:
             merged.append(section)
-    return merged
+    return [s for s in merged if s["confidence"] != "low"]
 
 
 def sections(

@@ -81,7 +81,9 @@ after any model change.
 ## 3. Find every song in a mix (done)
 
 `services/mix.py` identifies 6 s windows every 2 s and joins them into sections.
-`POST /query/mix` returns them, and the results page lists them for clips of 20 s or more.
+`POST /query/mix` returns them, and the results page lists them for clips of 20 s or more, under a timeline of
+the clip that plays from wherever it is pressed. The tracklist can be saved as text, CSV or a
+cue sheet.
 `scripts/pexeso_benchmark.py` scans the same way. Its "scan" figures above are from before
 the two changes below and have not been rerun.
 
@@ -148,8 +150,7 @@ Worker processes were tried and ran out of memory, as each loads its own librari
 ### Songs playing under others
 
 A song under a louder one may never reach the cut-offs. Fits of 0.22 or more now count if
-they line up (same speed and pitch, next place in the track) for 16 s; the app shows these
-as "low". While a strong song is followed, every second window is still searched, which
+they line up (same speed and pitch, next place in the track) for 16 s. While a strong song is followed, every second window is still searched, which
 costs some of the speed-up. `mix_devset --layered 0.4 --left-out 0.4` builds the test:
 
 | Layered mixes | Songs found without, with | Wrong |
@@ -159,7 +160,19 @@ costs some of the speed-up. `mix_devset --layered 0.4 --left-out 0.4` builds the
 
 The minimum was set on 40 minutes of a real set with 300 absent songs added, where runs of
 12-14 s named absent songs. With it, 24 minutes of another real recording with 290 others
-gave none. Still open:
+gave none.
+
+These songs used to be "low" however long they lined up. A remix keeps the singing and
+swaps the beat, so they are now judged by the range of the voice (250-3000 Hz): a median
+fit of 0.35 over 24 s is "high", 0.28 is "medium", and less is not listed. The cut-offs come from the best places
+for 599 absent songs in 16 s pieces of a real set and of GTZAN music (about 18,000 pairs):
+the whole sound fitted by up to 0.35, the range of the voice by at most 0.26. On 6 fresh
+mixes with only the part above 250 Hz of the second song
+(`--layered 0.6 --left-out 0.4 --over-from-hz 250`), 51 of 56 songs were found, 41 sections
+were "high" and 10 "medium", and none was wrong. A real remix that lines up for 146 s went
+from "low" to "high". Checks saved in the browser keep the label they were given.
+
+Still open:
 
 - In the first recording one absent song was named "medium" from a single 6 s window, by the
   rule for low fits that stand out. In a mix, that rule could ask for neighbours that agree.
@@ -207,4 +220,6 @@ this repository has to download the data again (see `waveid_platform/README.md`)
 
 - Back up or checksum `data/index/` before testing. Scripts without a temporary index add
   tracks to the app's real catalogue.
+- Clips sent to `/query` are no longer kept. `data/query/` still holds the ones that earlier
+  versions saved; clearing the catalogue deletes them too.
 - Use at most six worker processes: running more has used up the memory.
