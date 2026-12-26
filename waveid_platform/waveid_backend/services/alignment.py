@@ -11,6 +11,9 @@ from __future__ import annotations
 import heapq
 import logging
 import math
+import os
+import threading
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -53,6 +56,7 @@ _QUIET_SHARE = 0.1  # least energy a spot is judged by, relative to the track av
 _LONGEST_SECONDS = 30.0  # longer clips are placed by their middle
 _MIN_SECONDS = 1.0
 _CACHED_SIZE = 8192  # longest transform worth keeping between tracks, about 4 minutes
+_TRACK_CACHE_BYTES = 256 * 1024 * 1024  # of tracks' transforms, kept between clips
 _FOLLOW_SECONDS = 0.5  # how far from the expected place ``follow`` looks
 _FOLLOW_STEPS = np.arange(-0.01, 0.0101, 0.005)  # and how far from the expected speed
 
@@ -168,10 +172,37 @@ def _normalise(cross, energy, n, first_band, last_band, floor, clip_energy):
     return scores
 
 
+def _ready_clip(clip, rate, size, cache):
+    """Length, transform and running energy per band of a clip at one speed."""
+    key = (rate, size, clip.shape[1])
+    ready = cache.get(key) if cache is not None else None
+    if ready is None:
+        moved = _stretch(clip, rate)
+        squares = np.concatenate([[0], np.cumsum((moved**2).sum(axis=1))])
+        ready = moved.shape[1], np.conj(rfft(moved, size, axis=1)), squares
+        if cache is not None:
+            cache[key] = ready
+    return ready
+
+
+def _ready_clips(clip, rates: tuple, size, cache):
+    """``_ready_clip`` at several speeds, stacked."""
+    key = (rates, size, clip.shape[1])
+    ready = cache.get(key) if cache is not None else None
+    if ready is None:
+        lengths, spectra, up_to = zip(*(_ready_clip(clip, rate, size, cache) for rate in rates))
+        spectra = np.ascontiguousarray(np.stack(spectra).transpose(2, 0, 1))
+        ready = np.array(lengths), spectra, np.stack(up_to)
+        if cache is not None:
+            cache[key] = ready
+    return ready
+
+
 def _search(clip, track, rates, shifts, edge, usual=None, cache=None):
     """Correlation for every (rate, shift, lag). ``usual`` is the whole track when
     ``track`` is only a part of it. ``cache`` keeps the clip's transforms, to be
-    shared between the tracks it is compared with."""
+    shared between the tracks it is compared with. ``_Blocks`` is quicker for whole
+    tracks."""
     bands, frames = track.shape
     longest = int(np.ceil(clip.shape[1] * max(rates))) + 1
     size = next_fast_len(frames + 2 * edge + longest, real=True)
@@ -191,15 +222,7 @@ def _search(clip, track, rates, shifts, edge, usual=None, cache=None):
     if size > _CACHED_SIZE:
         cache = None
     for rate in rates:
-        key = (float(rate), size, clip.shape[1])
-        ready = cache.get(key) if cache is not None else None
-        if ready is None:
-            moved = _stretch(clip, rate)
-            squares = np.concatenate([[0], np.cumsum((moved**2).sum(axis=1))])
-            ready = moved.shape[1], np.conj(rfft(moved, size, axis=1)), squares
-            if cache is not None:
-                cache[key] = ready
-        n, clip_f, clip_up_to = ready
+        n, clip_f, clip_up_to = _ready_clip(clip, float(rate), size, cache)
         lags = padded.shape[1] - n + 1
         if lags < 1:
             continue
@@ -213,6 +236,113 @@ def _search(clip, track, rates, shifts, edge, usual=None, cache=None):
             yield float(rate), int(shift), row
 
 
+@numba.njit(cache=True, nogil=True, fastmath=True)
+def _block_scores(cross, step, span, low, high, lengths, floor, clip_energy):
+    """The best score at each speed, its lag, and the last speed's score at every lag,
+    from the correlation of each block (which begin ``step`` lags apart). ``low`` and
+    ``high`` are the track's running energy up to the first and the last band used."""
+    best = np.full(len(cross), -np.inf, np.float32)
+    places = np.zeros(len(cross), np.int64)
+    scores = np.empty(span + 1, np.float32)
+    for speed in range(len(cross)):
+        n = lengths[speed]
+        lags = span - n + 1
+        least, of_clip = floor * n, clip_energy[speed]
+        for k in range(-(-lags // step)):
+            begin = k * step
+            for i in range(min(step, lags - begin)):
+                lag = begin + i
+                under = (high[lag + n] - high[lag]) - (low[lag + n] - low[lag])
+                scores[lag] = cross[speed, k, i] / (np.sqrt(max(under, least) * of_clip) + 1e-6)
+        for lag in range(lags):
+            if scores[lag] > best[speed]:
+                best[speed], places[speed] = scores[lag], lag
+    return best, places, scores
+
+
+_ready_tracks: OrderedDict = OrderedDict()  # least recently used first
+_ready_lock = threading.Lock()
+# Half the cores at most, so that the app and the computer stay responsive.
+_workers = ThreadPoolExecutor(min(8, max(2, (os.cpu_count() or 2) // 2)), "align")
+
+
+def _ready_track(track: np.ndarray, edge: int, longest: int, size: int, halved: bool):
+    """The transforms of a track's blocks (frequency, band, block) and its running
+    energy over bands and frames. Kept for the next
+    clip while there is room, as the same tracks come up again and again in a mix."""
+    key = (id(track), edge, longest, size, halved)
+    with _ready_lock:
+        kept = _ready_tracks.get(key)
+        if kept is not None:
+            _ready_tracks.move_to_end(key)
+            return kept[1:]
+    padded = np.pad(_halve(track) if halved else track, ((0, 0), (edge, edge)))
+    energy = np.zeros((len(padded) + 1, padded.shape[1] + 1))
+    np.cumsum(np.cumsum(padded**2, axis=1, dtype=float), axis=0, out=energy[1:, 1:])
+    step = size - longest + 1
+    blocks = [rfft(padded[:, at : at + size], size, axis=1) for at in range(0, padded.shape[1], step)]
+    ready = np.ascontiguousarray(np.stack(blocks, axis=2).transpose(1, 0, 2)), energy
+    with _ready_lock:
+        # Holding the track itself keeps its id from being given to another.
+        _ready_tracks[key] = (track, *ready)
+        while sum(f.nbytes + e.nbytes for _, f, e in _ready_tracks.values()) > _TRACK_CACHE_BYTES:
+            _ready_tracks.popitem(last=False)
+    return ready
+
+
+class _Blocks:
+    """A track cut into overlapping blocks, to slide clips of up to ``longest`` frames
+    along. The blocks are as long for every track, so that all can share the clip's
+    transforms. With ``halved`` the track is taken at half its frame rate."""
+
+    def __init__(self, track: np.ndarray, edge: int, longest: int, halved: bool = False) -> None:
+        self.size = 4 * 2 ** (longest - 1).bit_length()
+        self.step = self.size - longest + 1
+        self.bands = len(track)
+        self.frames = track.shape[1] // 2 if halved else track.shape[1]
+        self.edge = edge
+        self.spectra, self.energy = _ready_track(track, edge, longest, self.size, halved)
+
+    def scores(self, clip, rates, shifts, cache=None):
+        """The speeds that fit in the track, then per pitch shift: the shift and what
+        ``_block_scores`` returns."""
+        rates = tuple(float(rate) for rate in rates)
+        lengths, clips_f, clip_up_to = _ready_clips(clip, rates, self.size, cache)
+        span = self.frames + 2 * self.edge
+        fits = lengths <= span
+        if not fits.all():
+            rates = tuple(rate for rate, ok in zip(rates, fits) if ok)
+            lengths, clips_f, clip_up_to = lengths[fits], clips_f[:, fits], clip_up_to[fits]
+        if not rates:
+            return
+        count = -(-(span - int(lengths.min()) + 1) // self.step)
+        for shift in shifts:
+            # Clip band b came from track band b - shift. Bands lie next to what they are
+            # multiplied by, so summing over them is a matrix product. All speeds go in
+            # one step, as tracks compared in threads only run side by side inside these,
+            # but one shift at a time, to stay within the processor's cache.
+            begin, end = max(shift, 0), self.bands + min(shift, 0)
+            low, high = self.energy[begin - shift], self.energy[end - shift]
+            cross = clips_f[:, :, begin:end] @ self.spectra[:, begin - shift : end - shift, :count]
+            cross = irfft(cross.transpose(1, 2, 0), self.size, axis=2)
+            floor = _QUIET_SHARE * (high[-1] - low[-1]) / self.frames
+            clip_energy = clip_up_to[:, end] - clip_up_to[:, begin]
+            yield rates, shift, *_block_scores(
+                cross, self.step, span, low, high, lengths, floor, clip_energy
+            )
+
+    def best(self, clip, rates, shifts, keep, cache=None):
+        """(score with bonus, rate, shift, score, lag) of the ``keep`` best pairs of
+        speed and pitch, best first."""
+        found = [
+            (score + _bonus(rate, shift), rate, shift, score, lag)
+            for speeds, shift, best, places, _ in self.scores(clip, rates, shifts, cache)
+            for rate, score, lag in zip(speeds, best.tolist(), places.tolist())
+        ]
+        # In order of speed, which settles ties.
+        return heapq.nlargest(keep, sorted(found, key=lambda f: f[1:3]), key=lambda f: f[0])
+
+
 def _halve(bands: np.ndarray) -> np.ndarray:
     even = bands[:, : bands.shape[1] // 2 * 2]
     return (even[:, ::2] + even[:, 1::2]) / 2
@@ -222,23 +352,14 @@ def _bonus(rate: float, shift: int) -> float:
     return _PLAIN_BONUS * ((abs(rate - 1) < 1e-6) + (shift == 0))
 
 
-def _candidates(clip, track, rates, shifts, edge, keep, cache=None):
-    """(score with bonus, rate, shift, correlation per lag) of the ``keep`` best,
-    best first. The rest are let go as they come: a long track's add up."""
-    found = (
-        (float(scores.max()) + _bonus(rate, shift), rate, shift, scores)
-        for rate, shift, scores in _search(clip, track, rates, shifts, edge, cache=cache)
-    )
-    return heapq.nlargest(keep, found, key=lambda item: item[0])
-
-
-def _repeats(track: np.ndarray, first: int, length: int, fps: float) -> list[int]:
+def _repeats(track: np.ndarray, blocks: _Blocks, first: int, length: int, fps: float) -> list[int]:
     """Other frames where the track plays the same audio as at ``first``."""
     begin, end = max(first, 0), min(first + length, track.shape[1])
     if end - begin < _MIN_SECONDS * fps:
         return []
-    ((_, _, scores),) = _search(track[:, begin:end], track, [1.0], [0], 0)
-    scores = scores.copy()
+    ((*_, scores),) = blocks.scores(track[:, begin:end], [1.0], [0])
+    inside = track.shape[1] - (end - begin) + 1  # places that don't hang over either end
+    scores = scores[blocks.edge : blocks.edge + inside]
     gap = int(max(1.0 * fps, (end - begin) / 4))
     starts = []
     scores[max(0, begin - gap) : begin + gap] = -1
@@ -265,23 +386,26 @@ def align(
     edge = max(int(fps), int(clip.shape[1] * _RATES[-1]) - track.shape[1] + int(fps))
 
     shifts = range(-_MAX_SHIFT, _MAX_SHIFT + 1)
-    coarse = _candidates(_halve(clip), _halve(track), _RATES, shifts, edge // 2 + 1, 3, cache)
+    small = _halve(clip)
+    fastest = _RATES[-1] + _FINE_STEPS[-1]
+    halves = _Blocks(track, edge // 2 + 1, int(small.shape[1] * fastest) + 2, halved=True)
+    whole = _Blocks(track, edge, int(clip.shape[1] * fastest) + 2)
+    coarse = halves.best(small, _RATES, shifts, 3, cache)
     fine = []
-    for _, rate, shift, _ in coarse:
+    for _, rate, shift, _, _ in coarse:
         rates = {round(rate + step, 3) for step in _FINE_STEPS}
-        fine += _candidates(clip, track, sorted(rates), [shift], edge, 1, cache)
+        fine += whole.best(clip, sorted(rates), [shift], 1, cache)
     if not fine:
         return None
-    _, rate, shift, scores = max(fine, key=lambda item: item[0])
-    lag = int(scores.argmax())
+    _, rate, shift, score, lag = max(fine, key=lambda item: item[0])
     first = lag - edge
-    repeats = _repeats(track, first, int(clip.shape[1] * rate), fps)
+    repeats = _repeats(track, whole, first, int(clip.shape[1] * rate), fps)
     lead_in = skipped * rate
     return Alignment(
         start=(first - lead_in) / fps,
         rate=rate,
         semitones=shift,
-        score=float(scores[lag]),
+        score=score,
         repeats=[(at - lead_in) / fps for at in repeats],
         clip_seconds=float(clip.any(axis=0).sum()) / fps,
         track_seconds=track.shape[1] / fps,
@@ -370,15 +494,21 @@ def locate_best(
     if not track_ids:
         return 0, None
     cache: dict = {}
-    first = locate(track_ids[0], waveform, sr, times, cache)
+    if heard is None:
+        first = locate(track_ids[0], waveform, sr, times, cache)
+    else:
+        cache["clip"] = features(waveform, sr)
+        first, *others = _workers.map(
+            lambda tid: locate(tid, waveform, sr, times, cache), track_ids
+        )
     sure = bool(first and first.score >= first.confident_fit)
     if len(track_ids) == 1 or (sure and heard is None):
         if heard is not None and first:
             heard.append((track_ids[0], first))
         return 0, first
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        rest = pool.map(lambda tid: locate(tid, waveform, sr, times, cache), track_ids[1:])
-        found = [first, *rest]
+    if heard is None:
+        others = _workers.map(lambda tid: locate(tid, waveform, sr, times, cache), track_ids[1:])
+    found = [first, *others]
     if heard is not None:
         heard.extend((tid, one) for tid, one in zip(track_ids, found) if one)
     if sure:

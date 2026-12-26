@@ -13,6 +13,8 @@ and pitch; those sections are marked ``weak`` and may overlap others.
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Iterable, Iterator
 
 import numpy as np
@@ -40,10 +42,13 @@ _CONTEXT_SECONDS = 1.0  # audio either side of an overlap that is read with it
 WEAK_FIT = 0.22  # the least a window may fit and still count towards a weak section
 WEAK_WINDOWS = 4  # how many must line up
 WEAK_SECONDS = 16.0  # and how much of the clip they must cover: shorter runs happen by chance
+_AHEAD = 3  # windows searched at once while no track is followed
 _LISTEN_EVERY = 2  # windows between searches for a second song under a strong one
 _WEAK_GAP_SECONDS = 6.0  # between the starts of neighbours in a line
 _WEAK_DRIFT_SECONDS = 0.6  # from where the neighbour before says the track should be
 _WEAK_RATE_STEP = 0.03
+_searchers = ThreadPoolExecutor(_AHEAD, "mix")
+_lookup_lock = threading.Lock()
 
 
 def windows(total: float) -> list[tuple[float, float]]:
@@ -65,10 +70,11 @@ def identify(
     else:
         vectors = [extract_embedding(waveform, sr)]
         times = [(0.0, waveform.size / sr)]
-    nominated = landmarks.nominate(waveform, sr, PEAK_NOMINEES)
-    rows = match_catalogue(
-        vectors, top_k=AUDIO_CHECK_TOP_K, always_keep=AUDIO_CHECK_TOP_K, include=nominated
-    )
+    with _lookup_lock:  # these load and index the catalogue when first needed
+        nominated = landmarks.nominate(waveform, sr, PEAK_NOMINEES)
+        rows = match_catalogue(
+            vectors, top_k=AUDIO_CHECK_TOP_K, always_keep=AUDIO_CHECK_TOP_K, include=nominated
+        )
     compared: list | None = None if heard is None else []
     rows, found = check_against_audio(rows, waveform, sr, times, nominated, compared)
     if compared:
@@ -146,7 +152,14 @@ def scan(
     playing = None
     since = 0  # windows since the last search
     faint: dict[str, tuple[float, dict]] = {}  # where each track was last heard
-    for begin, end in windows(waveform.size / sr):
+    places = windows(waveform.size / sr)
+    ready: dict[float, tuple[dict | None, list]] = {}  # searches made ahead
+
+    def search(place: tuple[float, float]) -> tuple[dict | None, list]:
+        heard: list = []
+        return identify(waveform[int(place[0] * sr) : int(place[1] * sr)], sr, heard), heard
+
+    for i, (begin, end) in enumerate(places):
         piece = waveform[int(begin * sr) : int(end * sr)]
         answer = _carry_on(playing, begin, piece, sr) if playing else None
         since += 1
@@ -155,7 +168,11 @@ def scan(
         else:
             heard: list = []
             if answer is None or since >= _LISTEN_EVERY:
-                searched = identify(piece, sr, heard)
+                if begin not in ready:
+                    # With a track to follow, the next window may need no search.
+                    ahead = places[i : i + (1 if answer else _AHEAD)]
+                    ready = dict(zip((b for b, _ in ahead), _searchers.map(search, ahead)))
+                searched, heard = ready.pop(begin)
                 answer = answer or searched
                 since = 0
             heard += _still_heard(faint, heard, answer, begin, piece, sr)

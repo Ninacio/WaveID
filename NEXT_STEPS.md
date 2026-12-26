@@ -131,10 +131,19 @@ from 600 generated songs (`scripts/synthetic_songs.py`), ten mixes a set, 4 core
 
 ## First test on real sets
 
-Two real recordings of 45 and 60 minutes, against 10 tracks, took 14 and 18 minutes to scan
-(about 19 s per minute, partly while other tests ran), far slower than on development mixes, probably because most of
-their windows match nothing and each is searched in full. Speed on real sets is the next
-thing to work on, then songs that are missed when mixed into others.
+Two real recordings of 45 and 60 minutes, against 10 tracks, first took 14 and 18 minutes to
+scan, as most of their windows match nothing and each is searched in full. The hour now
+takes 2.8 minutes through the server, using about 4 cores, with the same songs at the same
+times. In 370 single comparisons and three stretches of the recordings, every placement and
+fit was the same as before. What made the difference:
+
+- Tracks are cut into blocks of a fixed length, so the clip's transforms are shared by all
+  tracks, and each track's are kept between windows (256 MB at most).
+- Sums over the bands are matrix products, in steps large enough for threads to run side by
+  side. All tracks of a window are compared at once, and three windows where none is followed.
+- `KMP_BLOCKTIME=0` stops PyTorch's idle threads from holding several cores.
+
+Worker processes were tried and ran out of memory, as each loads its own libraries.
 
 ### Songs playing under others
 
@@ -154,8 +163,6 @@ gave none. Still open:
 
 - In the first recording one absent song was named "medium" from a single 6 s window, by the
   rule for low fits that stand out. In a mix, that rule could ask for neighbours that agree.
-- Scanning an hour in four processes at once took 9 minutes, so scanning parts of a clip
-  side by side in the app should help its speed.
 
 ## Long reference tracks
 

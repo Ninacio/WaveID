@@ -24,6 +24,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 # their own variables (pyacoustid reads FPCALC) see the file's values too.
 load_dotenv(PROJECT_ROOT / ".env")
 
+# The model's threads otherwise keep spinning for a while after each use, which takes
+# cores from the audio check. Read when PyTorch is first imported.
+os.environ.setdefault("KMP_BLOCKTIME", "0")
+
 # Data directories
 DATA_DIR = PROJECT_ROOT / "data"
 REFERENCE_DIR = DATA_DIR / "reference"

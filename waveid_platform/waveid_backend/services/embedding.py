@@ -61,9 +61,10 @@ def _extract_contrastive(waveform: np.ndarray, sr: int) -> list[float]:
                 "Run train_contrastive.py first."
             )
         ckpt = torch.load(CONTRASTIVE_MODEL_PATH, map_location="cpu", weights_only=True)
-        _contrastive_model = AudioEncoder(embedding_dim=ckpt["embedding_dim"])
-        _contrastive_model.load_state_dict(ckpt["state_dict"])
-        _contrastive_model.eval()  # switch to inference mode (disables dropout etc.)
+        model = AudioEncoder(embedding_dim=ckpt["embedding_dim"])
+        model.load_state_dict(ckpt["state_dict"])
+        model.eval()  # switch to inference mode (disables dropout etc.)
+        _contrastive_model = model  # only now, as other threads use it once it is set
 
     if waveform.size == 0:
         return [0.0] * _contrastive_model.embedding_dim  # blank fingerprint for empty audio
