@@ -1,28 +1,14 @@
 import { useCallback, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import {
-  UploadCloud,
-  Plus,
-  Loader2,
-  CheckCircle2,
-  XCircle,
-  Clock,
-  Trash2,
-  AlertTriangle,
-} from "lucide-react"
+import { Loader2, CheckCircle2, XCircle, Clock, AlertTriangle, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { cn } from "@/lib/utils"
 import { ingestTrack } from "@/lib/api"
+import { HOUSE_FIGURE } from "@/lib/chladni"
+import { count, formatBytes, trackName } from "@/lib/format"
+import { Plate } from "@/components/lab/plate"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-
 const ACCEPTED = [".wav", ".mp3", ".au"]
 // The server's limits for reference tracks (see config.py).
 const MAX_MB = 150
@@ -38,40 +24,29 @@ interface QueueItem {
   duplicate?: boolean
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
 function validate(file: File): string | null {
   const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase()
-  if (!ACCEPTED.includes(ext)) return `Unsupported format (${ext || "none"})`
-  if (file.size === 0) return "File is empty"
-  if (file.size > MAX_MB * 1024 * 1024) return `Exceeds ${MAX_MB} MB limit`
+  if (!ACCEPTED.includes(ext))
+    return `WaveID can't read ${ext || "files without an extension"}. Use WAV, MP3 or AU.`
+  if (file.size === 0) return "This file is empty."
+  if (file.size > MAX_MB * 1024 * 1024) return `Larger than ${MAX_MB} MB.`
   return null
 }
 
-const StatusIcon = ({
-  status,
-  duplicate,
-}: {
-  status: Status
-  duplicate?: boolean
-}) => {
+const StatusIcon = ({ status, duplicate }: { status: Status; duplicate?: boolean }) => {
   switch (status) {
     case "uploading":
-      return <Loader2 className="h-4 w-4 animate-spin text-primary" />
+      return <Loader2 className="size-5 animate-spin text-primary" />
     case "done":
       return duplicate ? (
-        <AlertTriangle className="h-4 w-4 text-accent" />
+        <AlertTriangle className="size-5 text-accent" />
       ) : (
-        <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+        <CheckCircle2 className="size-5 text-signal" />
       )
     case "error":
-      return <XCircle className="h-4 w-4 text-destructive" />
+      return <XCircle className="size-5 text-destructive" />
     default:
-      return <Clock className="h-4 w-4 text-muted-foreground" />
+      return <Clock className="size-5 text-muted-foreground" />
   }
 }
 
@@ -97,9 +72,7 @@ export function BulkIngest() {
   }, [])
 
   const update = (id: string, patch: Partial<QueueItem>) =>
-    setItems((prev) =>
-      prev.map((it) => (it.id === id ? { ...it, ...patch } : it))
-    )
+    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)))
 
   const runQueue = async () => {
     setRunning(true)
@@ -116,8 +89,8 @@ export function BulkIngest() {
           status: "done",
           duplicate: Boolean(dup),
           message: dup
-            ? `${res.num_segments} segments · possible duplicate of ${dup.filename} (${(dup.similarity * 100).toFixed(0)}%)`
-            : `${res.num_segments} segments`,
+            ? `Added, but this looks like the same recording as ${trackName(dup)}.`
+            : "Added",
         })
         ok += 1
         queryClient.invalidateQueries({ queryKey: ["catalogue"] })
@@ -130,43 +103,35 @@ export function BulkIngest() {
       }
     }
     setRunning(false)
-    if (ok) toast.success(`Ingested ${ok} track${ok === 1 ? "" : "s"}.`)
-    if (failed) toast.error(`${failed} file${failed === 1 ? "" : "s"} failed.`)
+    if (ok) toast.success(`Added ${count(ok, "song")}.`)
+    if (failed) toast.error(`${count(failed, "file")} couldn't be added.`)
   }
 
   const queuedCount = items.filter((it) => it.status === "queued").length
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Add reference tracks</CardTitle>
-        <CardDescription>
-          Drop one or many files. Each is segmented, embedded, and indexed.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => !running && inputRef.current?.click()}
-          onKeyDown={(e) => {
-            if ((e.key === "Enter" || e.key === " ") && !running)
-              inputRef.current?.click()
-          }}
-          onDragOver={(e) => {
-            e.preventDefault()
-            if (!running) setDragActive(true)
-          }}
-          onDragLeave={() => setDragActive(false)}
-          onDrop={(e) => {
-            e.preventDefault()
-            setDragActive(false)
-            if (!running) addFiles(e.dataTransfer.files)
-          }}
+    <section aria-label="Add songs" className="space-y-4">
+      <div
+        onDragOver={(e) => {
+          e.preventDefault()
+          if (!running) setDragActive(true)
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragActive(false)
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          setDragActive(false)
+          if (!running) addFiles(e.dataTransfer.files)
+        }}
+      >
+        <Plate
+          figure={HOUSE_FIGURE}
+          grains={6000}
+          agitation={running || dragActive ? 1 : 0}
           className={cn(
-            "flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-border bg-muted/20 px-6 py-8 text-center transition-colors",
-            dragActive && "border-primary bg-primary/5",
-            running && "pointer-events-none opacity-60"
+            "flex min-h-44 items-end rounded-xl transition-[scale] duration-300",
+            dragActive && "scale-[1.01]"
           )}
         >
           <input
@@ -175,86 +140,80 @@ export function BulkIngest() {
             multiple
             accept={ACCEPTED.join(",")}
             className="hidden"
-            onChange={(e) => addFiles(e.target.files)}
+            onChange={(e) => {
+              addFiles(e.target.files)
+              e.target.value = ""
+            }}
           />
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <UploadCloud className="h-6 w-6" />
+          <div className="relative m-3 flex w-full flex-wrap items-center justify-between gap-3 rounded-lg bg-brass p-3 pl-5 sm:w-auto sm:gap-10">
+            <div>
+              <h2 className="text-xl font-semibold">
+                {dragActive ? "Let go" : running ? "Adding songs" : "Add songs"}
+              </h2>
+              <p className="text-sm">
+                Drop WAV, MP3 or AU files, up to {MAX_MB} MB and {MAX_MINUTES} minutes each
+              </p>
+            </div>
+            <Button
+              className="bg-ink text-white hover:bg-ink/85 focus-visible:outline-ink"
+              onClick={() => inputRef.current?.click()}
+              disabled={running}
+            >
+              Choose files
+            </Button>
           </div>
-          <div>
-            <p className="text-sm font-medium">
-              <span className="text-primary">Drop files</span> or click to browse
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              WAV, MP3, or AU · max {MAX_MB} MB and {MAX_MINUTES} minutes each
-            </p>
-          </div>
-        </div>
+        </Plate>
+      </div>
 
-        {items.length > 0 && (
-          <ul className="divide-y divide-border rounded-lg border border-border">
+      {items.length > 0 && (
+        <div className="space-y-4 rounded-xl bg-card p-4 sm:p-5">
+          <ul className="divide-y divide-border">
             {items.map((item) => (
-              <li
-                key={item.id}
-                className="flex items-center gap-3 px-3 py-2.5 text-sm"
-              >
-                <StatusIcon status={item.status} duplicate={item.duplicate} />
+              <li key={item.id} className="flex items-center gap-3 py-2.5">
+                <span key={item.status} className="swap-in">
+                  <StatusIcon status={item.status} duplicate={item.duplicate} />
+                </span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{item.file.name}</div>
-                  <div className="text-xs text-muted-foreground">
-                    {formatBytes(item.file.size)}
-                    {item.message && (
-                      <span
-                        className={cn(
-                          "ml-2",
-                          item.status === "error" && "text-destructive",
-                          item.duplicate && "text-accent"
-                        )}
-                      >
-                        · {item.message}
-                      </span>
+                  <div
+                    className={cn(
+                      "text-sm text-muted-foreground",
+                      item.status === "error" && "text-destructive",
+                      item.duplicate && "text-accent"
                     )}
+                  >
+                    {item.message ?? formatBytes(item.file.size)}
                   </div>
                 </div>
                 {!running && item.status !== "uploading" && (
-                  <button
-                    onClick={() =>
-                      setItems((prev) =>
-                        prev.filter((it) => it.id !== item.id)
-                      )
-                    }
-                    className="text-muted-foreground hover:text-destructive"
-                    aria-label="Remove from queue"
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setItems((prev) => prev.filter((it) => it.id !== item.id))}
+                    className="size-9 text-muted-foreground hover:text-foreground"
+                    aria-label={`Remove ${item.file.name} from the list`}
                   >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                    <X />
+                  </Button>
                 )}
               </li>
             ))}
           </ul>
-        )}
-
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={runQueue} disabled={running || queuedCount === 0}>
-            {running ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Ingesting…
-              </>
-            ) : (
-              <>
-                <Plus className="h-4 w-4" />
-                Ingest {queuedCount > 0 ? `${queuedCount} ` : ""}track
-                {queuedCount === 1 ? "" : "s"}
-              </>
+          <div className="flex flex-wrap gap-2">
+            {(running || queuedCount > 0) && (
+              <Button onClick={runQueue} disabled={running}>
+                {running && <Loader2 className="animate-spin" />}
+                {running ? "Adding" : `Add ${count(queuedCount, "song")}`}
+              </Button>
             )}
-          </Button>
-          {items.length > 0 && !running && (
-            <Button variant="ghost" onClick={() => setItems([])}>
-              Clear list
-            </Button>
-          )}
+            {!running && (
+              <Button variant="ghost" onClick={() => setItems([])}>
+                Clear list
+              </Button>
+            )}
+          </div>
         </div>
-      </CardContent>
-    </Card>
+      )}
+    </section>
   )
 }

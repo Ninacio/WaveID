@@ -12,21 +12,24 @@ export function HealthPill() {
   })
 
   const ok = !isError && data?.status === "ok"
-  const label = isLoading ? "Checking…" : ok ? "API online" : "API offline"
+  const label = isLoading ? "Checking the server" : ok ? "Server online" : "Server offline"
 
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs">
+    <span
+      className="flex items-center gap-2 text-sm text-muted-foreground"
+      role="status"
+      title={label}
+    >
       <span
         className={cn(
-          "h-2 w-2 rounded-full",
-          isLoading
-            ? "bg-muted-foreground animate-pulse"
-            : ok
-              ? "bg-emerald-400 shadow-[0_0_8px] shadow-emerald-400/60"
-              : "bg-destructive"
+          "size-2 rounded-full transition-colors",
+          isLoading ? "bg-muted-foreground" : ok ? "bg-signal" : "bg-destructive"
         )}
       />
-      <span className="text-muted-foreground">{label}</span>
-    </div>
+      {/* Only a problem needs words on a small screen. */}
+      <span className={cn(ok || isLoading ? "sr-only xl:not-sr-only" : "text-destructive")}>
+        {label}
+      </span>
+    </span>
   )
 }

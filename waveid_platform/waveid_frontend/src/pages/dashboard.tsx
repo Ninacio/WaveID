@@ -1,182 +1,86 @@
-import { useMemo } from "react"
-import { Link } from "react-router-dom"
+import { useMemo, useState } from "react"
+import { Link, useNavigate } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
-import {
-  Library,
-  Radar,
-  Layers,
-  Clock,
-  ArrowRight,
-  type LucideProps,
-} from "lucide-react"
-import type { ComponentType } from "react"
 
-import { getCatalogue, type CatalogueTrack } from "@/lib/api"
-import { CountUp } from "@/components/motion/primitives"
-import { PageHeader } from "@/components/common/page-header"
-import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
+import { getCatalogue } from "@/lib/api"
+import { count, formatDuration } from "@/lib/format"
+import { setPendingClip } from "@/lib/pending-clip"
+import { loadHistory } from "@/lib/query-history"
 import { EmptyState } from "@/components/common/empty-state"
-
-function StatCard({
-  icon: Icon,
-  label,
-  value,
-  loading,
-}: {
-  icon: ComponentType<LucideProps>
-  label: string
-  value: string | number
-  loading?: boolean
-}) {
-  return (
-    <Card className="corner-ticks">
-      <CardContent className="flex items-center gap-4">
-        <div className="flex h-11 w-11 items-center justify-center border border-primary/30 bg-primary/10 text-primary">
-          <Icon className="h-5 w-5" />
-        </div>
-        <div className="space-y-1">
-          <div className="label-mono text-[11px] text-muted-foreground">
-            {label}
-          </div>
-          {loading ? (
-            <Skeleton className="h-7 w-16" />
-          ) : (
-            <div className="font-mono text-2xl font-semibold tabular-nums text-primary glow-primary">
-              {typeof value === "number" ? <CountUp to={value} /> : value}
-            </div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
-
-function formatDuration(seconds: number): string {
-  const m = Math.floor(seconds / 60)
-  const s = Math.round(seconds % 60)
-  return `${m}:${s.toString().padStart(2, "0")}`
-}
+import { FileDropzone } from "@/components/common/file-dropzone"
+import { PageHeader } from "@/components/common/page-header"
+import { Crate } from "@/components/lab/crate"
+import { RecentChecks } from "@/components/query/recent-checks"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 
 export function DashboardPage() {
-  const { data, isLoading } = useQuery({
+  const navigate = useNavigate()
+  const [history] = useState(loadHistory)
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["catalogue"],
     queryFn: getCatalogue,
   })
-
-  const tracks: CatalogueTrack[] = data ?? []
-
-  const stats = useMemo(() => {
-    const totalSegments = tracks.reduce((sum, t) => sum + t.num_segments, 0)
-    const totalDuration = tracks.reduce((sum, t) => sum + t.duration, 0)
-    return {
-      tracks: tracks.length,
-      segments: totalSegments,
-      duration: totalDuration,
-    }
-  }, [tracks])
-
-  const recent = tracks.slice(-5).reverse()
+  // The newest in front.
+  const tracks = useMemo(() => data?.toReversed() ?? [], [data])
+  const seconds = tracks.reduce((sum, track) => sum + track.duration, 0)
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Dashboard"
-        description="Overview of your reference catalogue and identification activity."
+        title={tracks.length ? `${count(tracks.length, "song")} in your crate` : "Your crate"}
+        description={
+          tracks.length > 0 &&
+          `${formatDuration(seconds)} of music to check clips against. Flip through them, and open one to see more.`
+        }
         actions={
-          <Button asChild>
-            <Link to="/query">
-              <Radar className="h-4 w-4" />
-              Identify a clip
-            </Link>
+          <Button variant="secondary" asChild>
+            <Link to="/catalogue">Add songs</Link>
           </Button>
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          icon={Library}
-          label="Tracks"
-          value={stats.tracks}
-          loading={isLoading}
+      {isLoading ? (
+        <Skeleton className="h-156 w-full" />
+      ) : isError ? (
+        <EmptyState
+          title="The server isn't answering"
+          description="Start the WaveID backend, then try again."
+          action={
+            <Button className="bg-ink text-white hover:bg-ink/85" onClick={() => void refetch()}>
+              Try again
+            </Button>
+          }
         />
-        <StatCard
-          icon={Layers}
-          label="Segments"
-          value={stats.segments}
-          loading={isLoading}
+      ) : tracks.length === 0 ? (
+        <EmptyState
+          title="No songs yet"
+          description="Add the songs you want to recognise, then check clips against them."
+          action={
+            <Button className="bg-ink text-white hover:bg-ink/85" asChild>
+              <Link to="/catalogue">Add songs</Link>
+            </Button>
+          }
         />
-        <StatCard
-          icon={Clock}
-          label="Indexed audio"
-          value={formatDuration(stats.duration)}
-          loading={isLoading}
-        />
-        <StatCard
-          icon={Radar}
-          label="Avg segments/track"
-          value={stats.tracks ? Math.round(stats.segments / stats.tracks) : 0}
-          loading={isLoading}
-        />
-      </div>
+      ) : (
+        <Crate tracks={tracks} />
+      )}
 
-      <Card>
-        <CardHeader className="flex-row items-center justify-between">
-          <div>
-            <CardTitle>Recently ingested</CardTitle>
-            <CardDescription>The latest reference tracks added.</CardDescription>
-          </div>
-          <Button variant="ghost" size="sm" asChild>
-            <Link to="/catalogue">
-              View all
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <div className="space-y-2">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <Skeleton key={i} className="h-12 w-full" />
-              ))}
-            </div>
-          ) : recent.length === 0 ? (
-            <EmptyState
-              icon={Library}
-              title="No tracks yet"
-              description="Ingest reference tracks to build your catalogue, then identify clips against it."
-              action={
-                <Button asChild>
-                  <Link to="/catalogue">Go to catalogue</Link>
-                </Button>
-              }
-            />
-          ) : (
-            <ul className="divide-y divide-border">
-              {recent.map((t) => (
-                <li key={t.track_id}>
-                  <Link
-                    to={`/catalogue/${t.track_id}`}
-                    className="flex items-center justify-between gap-3 py-3 transition-colors hover:text-primary"
-                  >
-                    <span className="truncate font-medium">{t.filename}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {t.num_segments} segments · {formatDuration(t.duration)}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-12">
+        <section aria-label="Identify a clip">
+          <FileDropzone
+            file={null}
+            title="What's playing?"
+            hint="Drop a clip or a whole set: WAV, MP3 or AU"
+            onFile={(file) => {
+              if (!file) return
+              setPendingClip(file)
+              navigate("/query")
+            }}
+          />
+        </section>
+        <RecentChecks history={history} limit={4} />
+      </div>
     </div>
   )
 }

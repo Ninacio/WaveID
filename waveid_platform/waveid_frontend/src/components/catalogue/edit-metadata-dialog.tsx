@@ -53,7 +53,7 @@ export function EditMetadataDialog({
           .filter(Boolean),
       }),
     onSuccess: () => {
-      toast.success("Metadata updated.")
+      toast.success("Details saved.")
       queryClient.invalidateQueries({ queryKey: ["catalogue"] })
       queryClient.invalidateQueries({ queryKey: ["track", track.track_id] })
       setOpen(false)
@@ -66,10 +66,8 @@ export function EditMetadataDialog({
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Edit metadata</DialogTitle>
-          <DialogDescription className="truncate">
-            {track.filename}
-          </DialogDescription>
+          <DialogTitle>Edit details</DialogTitle>
+          <DialogDescription className="truncate">{track.filename}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
@@ -114,10 +112,8 @@ export function EditMetadataDialog({
             Cancel
           </Button>
           <Button onClick={() => mutation.mutate()} disabled={mutation.isPending}>
-            {mutation.isPending && (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            )}
-            Save
+            {mutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+            Save details
           </Button>
         </DialogFooter>
       </DialogContent>

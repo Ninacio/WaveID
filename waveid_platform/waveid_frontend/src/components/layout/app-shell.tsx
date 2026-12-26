@@ -1,150 +1,125 @@
-import { useState } from "react"
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom"
-import { motion, AnimatePresence } from "framer-motion"
-import {
-  LayoutDashboard,
-  Radar,
-  Library,
-  Settings,
-  Menu,
-  X,
-  ExternalLink,
-} from "lucide-react"
+import { Suspense, useState } from "react"
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom"
+import { motion } from "framer-motion"
+import { AudioWaveform, Disc3, Library, Settings2 } from "lucide-react"
 
+import { isTravelling } from "@/lib/open-song"
 import { cn } from "@/lib/utils"
 import { Logo } from "@/components/brand/logo"
-import { Button } from "@/components/ui/button"
 import { HealthPill } from "@/components/layout/health-pill"
 import { ThemeToggle } from "@/components/theme/theme-toggle"
 
 const NAV = [
-  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/query", label: "Identify", icon: Radar },
+  { to: "/dashboard", label: "Crate", icon: Disc3 },
+  { to: "/query", label: "Identify", icon: AudioWaveform },
   { to: "/catalogue", label: "Catalogue", icon: Library },
-  { to: "/settings", label: "Settings", icon: Settings },
+  { to: "/settings", label: "Settings", icon: Settings2 },
 ]
 
-function NavItems({ onNavigate }: { onNavigate?: () => void }) {
+const slide = { type: "spring", stiffness: 480, damping: 38 } as const
+
+function Page() {
+  const [fades] = useState(() => !isTravelling())
   return (
-    <nav className="flex flex-col gap-1">
-      {NAV.map(({ to, label, icon: Icon }) => (
-        <NavLink
-          key={to}
-          to={to}
-          onClick={onNavigate}
-          className={({ isActive }) =>
-            cn(
-              "label-mono flex items-center gap-3 border-l-2 px-3 py-2.5 text-xs transition-colors",
-              isActive
-                ? "border-primary bg-primary/10 text-primary"
-                : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
-            )
-          }
-        >
-          <Icon className="h-4 w-4" />
-          {label}
-        </NavLink>
-      ))}
-    </nav>
+    <div className={cn(fades && "page-in")}>
+      <Suspense>
+        <Outlet />
+      </Suspense>
+    </div>
   )
 }
 
 export function AppShell() {
-  const [mobileOpen, setMobileOpen] = useState(false)
-  const navigate = useNavigate()
   const location = useLocation()
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Sidebar (desktop) */}
-      <aside className="grid-bg fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-border bg-card/40 px-4 py-5 lg:flex">
-        <button
-          onClick={() => navigate("/")}
-          className="mb-6 flex items-center px-1"
-          aria-label="WaveID home"
-        >
-          <Logo />
-        </button>
-        <NavItems />
-        <div className="mt-auto space-y-3">
-          <HealthPill />
-          <a
-            href="/docs"
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-2 px-3 text-xs text-muted-foreground hover:text-foreground"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            API docs
-          </a>
-        </div>
-      </aside>
-
-      {/* Mobile drawer */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <div
-            className="absolute inset-0 bg-black/60"
-            onClick={() => setMobileOpen(false)}
-          />
-          <aside className="absolute inset-y-0 left-0 w-64 border-r border-border bg-card px-4 py-5">
-            <div className="mb-6 flex items-center justify-between">
-              <Logo />
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setMobileOpen(false)}
-                aria-label="Close menu"
+    <div className="flex min-h-svh flex-col overflow-x-clip">
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-full bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+      >
+        Skip to content
+      </a>
+      <header className="sticky top-0 z-30 bg-background/92 backdrop-blur-md">
+        <div className="mx-auto flex h-18 max-w-7xl items-center gap-4 px-4 lg:px-8">
+          <Link to="/" aria-label="WaveID home" className="rounded-md">
+            <Logo />
+          </Link>
+          <nav aria-label="Main" className="mx-auto hidden rounded-full bg-secondary p-1 md:flex">
+            {NAV.map(({ to, label }) => (
+              <NavLink
+                key={to}
+                to={to}
+                className={({ isActive }) =>
+                  cn(
+                    "relative rounded-full px-5 py-2 text-sm font-semibold transition-colors",
+                    isActive
+                      ? "text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )
+                }
               >
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-            <NavItems onNavigate={() => setMobileOpen(false)} />
-            <div className="mt-6">
-              <HealthPill />
-            </div>
-          </aside>
-        </div>
-      )}
-
-      {/* Main */}
-      <div className="lg:pl-64">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-background/80 px-4 backdrop-blur lg:px-8">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="lg:hidden"
-            onClick={() => setMobileOpen(true)}
-            aria-label="Open menu"
-          >
-            <Menu className="h-5 w-5" />
-          </Button>
-          <div className="lg:hidden">
-            <Logo showTag={false} />
-          </div>
-          <div className="ml-auto flex items-center gap-2">
+                {({ isActive }) => (
+                  <>
+                    {isActive && (
+                      <motion.span
+                        layoutId="nav"
+                        transition={slide}
+                        className="absolute inset-0 rounded-full bg-primary"
+                      />
+                    )}
+                    <span className="relative">{label}</span>
+                  </>
+                )}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="ml-auto flex items-center gap-2 md:ml-0">
+            <HealthPill />
             <ThemeToggle />
-            <Button size="sm" onClick={() => navigate("/query")}>
-              <Radar className="h-4 w-4" />
-              Identify a clip
-            </Button>
           </div>
-        </header>
+        </div>
+      </header>
 
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 lg:px-8 lg:py-8">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={location.pathname}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18, ease: "easeInOut" }}
-            >
-              <Outlet />
-            </motion.div>
-          </AnimatePresence>
-        </main>
-      </div>
+      <main
+        id="main"
+        className="mx-auto w-full max-w-7xl flex-1 px-4 pt-6 pb-28 md:pb-16 lg:px-8 lg:pt-8"
+      >
+        <Page key={location.pathname} />
+      </main>
+
+      {/* Phones: the same four places, within reach of a thumb. */}
+      <nav
+        aria-label="Main"
+        className="fixed inset-x-3 bottom-3 z-30 flex rounded-2xl bg-ink p-1.5 text-white shadow-xl shadow-ink/30 md:hidden dark:bg-secondary"
+      >
+        {NAV.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            className={({ isActive }) =>
+              cn(
+                "relative flex flex-1 flex-col items-center gap-1 rounded-xl py-2 text-xs font-medium transition-colors",
+                isActive ? "text-ink" : "text-white/75"
+              )
+            }
+          >
+            {({ isActive }) => (
+              <>
+                {isActive && (
+                  <motion.span
+                    layoutId="tab"
+                    transition={slide}
+                    className="absolute inset-0 rounded-xl bg-brass"
+                  />
+                )}
+                <Icon className="relative size-5" aria-hidden="true" />
+                <span className="relative">{label}</span>
+              </>
+            )}
+          </NavLink>
+        ))}
+      </nav>
     </div>
   )
 }

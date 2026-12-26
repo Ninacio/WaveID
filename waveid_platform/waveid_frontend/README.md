@@ -6,11 +6,13 @@ Vite + React + TypeScript, Tailwind CSS v4, and shadcn-style components.
 ## Stack
 
 - **Vite + React 19 + TypeScript** - app foundation
-- **Tailwind CSS v4** (`@tailwindcss/vite`) - styling, with WaveID purple/gold theme tokens
+- **Tailwind CSS v4** (`@tailwindcss/vite`) - styling; the design is described in
+  `design-system/waveid/MASTER.md`
 - **shadcn/ui conventions** - primitives in `src/components/ui`
 - **React Router** - routing
 - **TanStack Query** - data fetching/caching against the FastAPI backend
-- **framer-motion** - hero animation
+- **framer-motion** - springs, sliding markers and the home page headline
+- **wavesurfer.js** - waveform players
 - **sonner** - toast notifications
 
 ## Getting started
@@ -49,12 +51,16 @@ after the first build.
 src/
   components/
     brand/      WaveID logo + wave mark
+    catalogue/  Adding and editing songs
     common/     Reusable pieces (dropzone, page header, empty state, ...)
-    layout/     App shell (sidebar, topbar, health pill)
-    query/      Match card
-    ui/         shadcn primitives + the glowy waves hero
-  lib/          API client (api.ts) + cn() util
+    lab/        Sand plates, record crate, wave sliders
+    landing/    Home page sections
+    layout/     App shell (top bar, phone tab bar, health pill)
+    query/      Verdict, side-by-side player, songs in a mix, match slip
+    ui/         shadcn primitives
+  lib/          API client (api.ts), sand engines and listener, tempo, audio, home page matcher
   pages/        Landing, Dashboard, Query, Catalogue, Track detail, Settings
+  workers/      Runs the home page matcher off the main thread
 ```
 
 ## Configuration

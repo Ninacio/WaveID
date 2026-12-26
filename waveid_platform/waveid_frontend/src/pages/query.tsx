@@ -1,135 +1,190 @@
-import { useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import {
-  Radar,
-  Loader2,
-  History,
-  Trash2,
-  Link2,
-  Library,
-  Globe,
-  AlertTriangle,
-} from "lucide-react"
+import { Globe, Library, Loader2, Volume2, VolumeX } from "lucide-react"
+import { useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 
 import {
-  queryClip,
   getIdentifyStatus,
-  identifySoundCloudUrl,
   identifyAudioFile,
-  type QueryResponse,
+  identifySoundCloudUrl,
+  queryClip,
   type IdentifyResponse,
+  type MixResponse,
+  type QueryResponse,
 } from "@/lib/api"
+import { keepSound, wantsSound } from "@/lib/listen-along"
+import { clearPendingClip, pendingClip } from "@/lib/pending-clip"
+import { MIX_SECONDS } from "@/lib/mix-scan"
 import {
-  addHistoryEntry,
-  clearHistory,
+  keepMix,
+  keepResult,
   loadHistory,
+  storeHistory,
   type QueryHistoryEntry,
 } from "@/lib/query-history"
-import { PageHeader } from "@/components/common/page-header"
+import { readCheck, tidy } from "@/lib/saved-checks"
 import { FileDropzone } from "@/components/common/file-dropzone"
+import { PageHeader } from "@/components/common/page-header"
 import { WaveformPlayer } from "@/components/common/waveform-player"
-import { VerdictView } from "@/components/query/verdict-view"
+import { Segmented } from "@/components/lab/segmented"
 import { IdentifyResults } from "@/components/query/identify-results"
-import { ConfidenceBadge } from "@/components/common/confidence-badge"
-import { EmptyState } from "@/components/common/empty-state"
+import { RecentChecks } from "@/components/query/recent-checks"
+import { VerdictView } from "@/components/query/verdict-view"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 
 type Mode = "global" | "catalogue"
 
-function timeAgo(ts: number): string {
-  const diff = Date.now() - ts
-  const mins = Math.floor(diff / 60000)
-  if (mins < 1) return "just now"
-  if (mins < 60) return `${mins}m ago`
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours}h ago`
-  return new Date(ts).toLocaleDateString()
-}
-
 export function QueryPage() {
-  const [mode, setMode] = useState<Mode>("global")
+  const [mode, setMode] = useState<Mode>("catalogue")
   const [file, setFile] = useState<File | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [sound, setSound] = useState(wantsSound)
   const [soundcloudUrl, setSoundcloudUrl] = useState("")
   const [globalFile, setGlobalFile] = useState<File | null>(null)
   // Keep the clip with its result: the picker may already hold another one.
-  const [result, setResult] = useState<{ data: QueryResponse; file: File } | null>(null)
+  const [result, setResult] = useState<{ id: string; data: QueryResponse; file: File } | null>(null)
   const [globalResult, setGlobalResult] = useState<IdentifyResponse | null>(null)
-  const [history, setHistory] = useState<QueryHistoryEntry[]>(loadHistory)
 
-  const statusQuery = useQuery({
+  const { data: status } = useQuery({
     queryKey: ["identify-status"],
     queryFn: getIdentifyStatus,
   })
 
+  // Every check has its own address, so Back, a refresh and the list can all return to it.
+  const [params, setParams] = useSearchParams()
+  const openId = params.get("check")
+  const [history, setHistory] = useState<QueryHistoryEntry[]>(loadHistory)
+  // Leaving a check brings back the list, with what it has found since. From then on it is
+  // opened from what was saved, so that its scan doesn't start over by itself.
+  const [listedFor, setListedFor] = useState(openId)
+  if (listedFor !== openId) {
+    setListedFor(openId)
+    setHistory(loadHistory())
+    setResult(null)
+  }
+
   const catalogueMutation = useMutation({
-    mutationFn: (f: File) => queryClip(f),
-    onSuccess: (data, f) => {
-      setResult({ data, file: f })
-      setHistory(addHistoryEntry(f.name, data))
+    mutationFn: ({ clip }: { id: string; clip: File }) => queryClip(clip),
+    onSuccess: (data, { id, clip }) => {
+      setResult({ id, data, file: clip })
+      void keepResult(id, clip, data)
     },
     onError: (err: Error) => toast.error(err.message),
   })
 
-  const scMutation = useMutation({
-    mutationFn: (url: string) => identifySoundCloudUrl(url),
-    onSuccess: (data) => {
+  // A clip dropped on another page is checked as soon as this one opens.
+  const { mutate } = catalogueMutation
+  const check = useCallback(
+    (clip: File, replace = false) => {
+      const id = crypto.randomUUID()
+      setParams({ check: id }, { replace })
+      mutate(
+        { id, clip },
+        {
+          // Back to the picker, unless the page has moved on to something else.
+          onError: () => {
+            const now = new URLSearchParams(window.location.search).get("check")
+            if (now === id) setParams({}, { replace: true })
+          },
+        }
+      )
+    },
+    [mutate, setParams]
+  )
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const clip = pendingClip()
+      if (!clip) return
+      clearPendingClip()
+      setFile(clip)
+      // Back then returns to the page it was dropped on.
+      check(clip, true)
+    })
+    return () => window.clearTimeout(timer)
+  }, [check])
+
+  const onGlobal = {
+    onSuccess: (data: IdentifyResponse) => {
       setGlobalResult(data)
-      if (data.identified) toast.success("Match found in global databases.")
+      if (data.identified) toast.success("Found it in the global databases.")
       else toast.info(data.message)
     },
     onError: (err: Error) => toast.error(err.message),
+  }
+  const linkMutation = useMutation({ mutationFn: identifySoundCloudUrl, ...onGlobal })
+  const uploadMutation = useMutation({ mutationFn: identifyAudioFile, ...onGlobal })
+  const globalPending = linkMutation.isPending || uploadMutation.isPending
+  const uploadsReady = status?.acoustid_configured && status?.fpcalc_available
+
+  const running = catalogueMutation.isPending ? catalogueMutation.variables : null
+  const checking = running?.id === openId ? running : null
+  const live = !checking && result?.id === openId ? result : null
+  const past = useQuery({
+    queryKey: ["saved-check", openId],
+    queryFn: () => readCheck(openId!, loadHistory().find((e) => e.id === openId)?.clip),
+    enabled: !!openId && !checking && !live,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
   })
+  const [rescanned, setRescanned] = useState<string | null>(null)
+  const old = useMemo(() => {
+    if (!past.data || !openId) return null
+    const { result: data, mix, file: kept } = past.data
+    const entry = loadHistory().find((e) => e.id === openId)
+    const stopped = { query_duration: data.query_duration, sections: [], heard: 0, done: false }
+    return {
+      id: openId,
+      data,
+      file: kept ?? new File([], entry?.filename ?? "Clip"),
+      mix: mix ?? (data.query_duration >= MIX_SECONDS ? stopped : undefined),
+    }
+  }, [past.data, openId])
+  const shown = live ?? old
+  const when = useMemo(
+    () => (shown ? loadHistory().find((e) => e.id === shown.id)?.timestamp : undefined),
+    [shown]
+  )
 
-  const globalFileMutation = useMutation({
-    mutationFn: (f: File) => identifyAudioFile(f),
-    onSuccess: (data) => {
-      setGlobalResult(data)
-      if (data.identified) toast.success("Match found in global databases.")
-      else toast.info(data.message)
-    },
-    onError: (err: Error) => toast.error(err.message),
-  })
+  const keepScan = useCallback((mix: MixResponse) => openId && keepMix(openId, mix), [openId])
 
-  const globalPending =
-    scMutation.isPending || globalFileMutation.isPending
-
-  const copyResult = async () => {
-    if (!result) return
+  const copyResult = async (text: string) => {
     try {
-      await navigator.clipboard.writeText(JSON.stringify(result.data, null, 2))
-      toast.success("Result copied to clipboard.")
+      await navigator.clipboard.writeText(text)
+      toast.success("Result copied.")
     } catch {
-      toast.error("Could not copy to clipboard.")
+      toast.error("Your browser blocked copying.")
     }
   }
 
-  const status = statusQuery.data
-  const globalReady =
-    status?.acoustid_configured && status?.fpcalc_available
-
-  if (mode === "catalogue" && result) {
+  // One view from the first note to the verdict, so the avatar stays where it is.
+  const clip = checking?.clip ?? shown?.file
+  if (mode === "catalogue" && openId && clip) {
+    const saved = !live && old && rescanned !== openId ? old.mix : undefined
     return (
       <VerdictView
-        result={result.data}
-        file={result.file}
+        // Starts afresh for another check, or when a scan is repeated.
+        key={rescanned === openId ? `${openId} again` : openId}
+        result={checking ? null : (shown?.data ?? null)}
+        file={clip}
+        saved={saved}
+        when={when}
+        fresh={!old || rescanned === openId}
+        onScan={keepScan}
+        onRescan={() => setRescanned(openId)}
         onReset={() => {
-          setResult(null)
+          setParams({})
           setFile(null)
+          setSound(wantsSound())
         }}
         onCopy={copyResult}
         onSearchGlobal={() => {
-          setGlobalFile(result.file)
+          setGlobalFile(clip.size ? clip : null)
           setGlobalResult(null)
           setMode("global")
         }}
@@ -137,238 +192,197 @@ export function QueryPage() {
     )
   }
 
+  if (mode === "catalogue" && openId && past.isPending) return null
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
+      {openId && mode === "catalogue" && (
+        <p role="status" className="rounded-xl bg-secondary p-5">
+          The results of that check aren&apos;t in this browser. Check the clip again to see them.
+        </p>
+      )}
       <PageHeader
-        title="Identify audio"
+        title="What's playing?"
         description={
           mode === "global"
-            ? "Paste a SoundCloud link or upload a clip to find the original recording via global music databases."
-            : "Upload a clip to match it against tracks in your reference catalogue."
+            ? "Look a whole track up in public music databases."
+            : "Find every song from your catalogue in a clip or a whole DJ set, even ones that were sped up, re-pitched or talked over."
+        }
+        actions={
+          <Segmented
+            label="Where to look"
+            value={mode}
+            onChange={setMode}
+            options={[
+              {
+                value: "catalogue",
+                label: (
+                  <>
+                    <Library /> My catalogue
+                  </>
+                ),
+              },
+              {
+                value: "global",
+                label: (
+                  <>
+                    <Globe /> Global databases
+                  </>
+                ),
+              },
+            ]}
+          />
         }
       />
 
-      <div className="flex gap-2">
-        <Button
-          variant={mode === "global" ? "default" : "outline"}
-          size="sm"
-          onClick={() => setMode("global")}
-        >
-          <Globe className="h-4 w-4" />
-          Find original
-        </Button>
-        <Button
-          variant={mode === "catalogue" ? "default" : "outline"}
-          size="sm"
-          onClick={() => setMode("catalogue")}
-        >
-          <Library className="h-4 w-4" />
-          Match catalogue
-        </Button>
-      </div>
-
-      {mode === "global" ? (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-          <div className="space-y-6">
-            {status && !globalReady && (
-              <Card className="border-accent/40 bg-accent/10">
-                <CardContent className="flex gap-3 pt-6 text-sm">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-                  <div className="space-y-1">
-                    <p className="font-medium">Identifying uploads needs server setup</p>
-                    <ul className="list-inside list-disc text-muted-foreground">
-                      {!status.acoustid_configured && (
-                        <li>Set WAVEID_ACOUSTID_API_KEY in waveid_platform/.env (free at acoustid.org)</li>
-                      )}
-                      {!status.fpcalc_available && (
-                        <li>Install Chromaprint fpcalc and set FPCALC in waveid_platform/.env</li>
-                      )}
-                    </ul>
-                  </div>
-                </CardContent>
-              </Card>
+      {mode === "catalogue" ? (
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-12">
+          <div className="space-y-4">
+            <FileDropzone file={file} onFile={setFile} playing={playing} className="min-h-104" />
+            {file && (
+              <>
+                <WaveformPlayer file={file} onPlaying={setPlaying} />
+                <div className="flex gap-2.5">
+                  <Button size="lg" className="flex-1" onClick={() => check(file)}>
+                    Find songs
+                  </Button>
+                  <Button
+                    size="lg"
+                    variant={sound ? "secondary" : "outline"}
+                    aria-pressed={sound}
+                    onClick={() => {
+                      keepSound(!sound)
+                      setSound(!sound)
+                    }}
+                  >
+                    {sound ? <Volume2 /> : <VolumeX />}
+                    {sound ? "Sound on" : "Sound off"}
+                  </Button>
+                </div>
+              </>
             )}
-
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Link2 className="h-4 w-4" />
-                  SoundCloud link
-                </CardTitle>
-                <CardDescription>
-                  Paste a public track URL. It is matched by title and artist, not by its audio.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="sc-url">Track URL</Label>
-                  <Input
-                    id="sc-url"
-                    placeholder="https://soundcloud.com/artist/track"
-                    value={soundcloudUrl}
-                    onChange={(e) => setSoundcloudUrl(e.target.value)}
-                    disabled={globalPending}
-                  />
-                </div>
-                <Button
-                  className="w-full"
-                  disabled={!soundcloudUrl.trim() || globalPending}
-                  onClick={() => scMutation.mutate(soundcloudUrl)}
-                >
-                  {scMutation.isPending ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Identifying…
-                    </>
-                  ) : (
-                    <>
-                      <Radar className="h-4 w-4" />
-                      Identify from link
-                    </>
-                  )}
-                </Button>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Or upload a track</CardTitle>
-                <CardDescription>
-                  The whole track, from its start, as WAV, MP3, or AU. Short clips rarely match here.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <FileDropzone
-                  file={globalFile}
-                  onFile={setGlobalFile}
-                  disabled={globalPending}
-                />
-                {globalFile && <WaveformPlayer file={globalFile} />}
-                <Button
-                  className="w-full"
-                  variant="secondary"
-                  disabled={!globalFile || globalPending || !globalReady}
-                  onClick={() => globalFile && globalFileMutation.mutate(globalFile)}
-                >
-                  {globalFileMutation.isPending ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Identifying…
-                    </>
-                  ) : (
-                    <>
-                      <Radar className="h-4 w-4" />
-                      Identify upload
-                    </>
-                  )}
-                </Button>
-              </CardContent>
-            </Card>
           </div>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Results</CardTitle>
-              <CardDescription>Matches from AcoustID and MusicBrainz.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {globalPending ? (
-                <div className="space-y-3">
-                  {Array.from({ length: 2 }).map((_, i) => (
-                    <Skeleton key={i} className="h-28 w-full" />
-                  ))}
-                </div>
-              ) : !globalResult ? (
-                <EmptyState
-                  icon={Globe}
-                  title="No results yet"
-                  description="Paste a SoundCloud link or upload a track to search global music databases for the original recording."
-                />
-              ) : (
-                <IdentifyResults result={globalResult} />
-              )}
-            </CardContent>
-          </Card>
+          <RecentChecks
+            history={history}
+            limit={7}
+            onClear={() => {
+              const before = loadHistory()
+              storeHistory([])
+              setHistory([])
+              // Their results go once it can no longer be undone.
+              const wipe = () => void tidy(loadHistory()).catch(() => undefined)
+              toast("Recent checks cleared.", {
+                action: {
+                  label: "Undo",
+                  onClick: () => {
+                    storeHistory([...loadHistory(), ...before])
+                    setHistory(loadHistory())
+                  },
+                },
+                onAutoClose: wipe,
+                onDismiss: wipe,
+              })
+            }}
+          />
         </div>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-          <Card className="h-fit">
-            <CardHeader>
-              <CardTitle>Query clip</CardTitle>
-              <CardDescription>
-                WAV, MP3, or AU. Works even on pitch-shifted or time-stretched audio.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <FileDropzone
-                hint="WAV, MP3, or AU · max 150 MB and 60 minutes"
-                file={file}
-                onFile={setFile}
-                disabled={catalogueMutation.isPending}
-              />
-              {file && <WaveformPlayer file={file} />}
-              <Button
-                className="w-full"
-                disabled={!file || catalogueMutation.isPending}
-                onClick={() => file && catalogueMutation.mutate(file)}
-              >
-                {catalogueMutation.isPending ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Matching…
-                  </>
-                ) : (
-                  <>
-                    <Library className="h-4 w-4" />
-                    Match catalogue
-                  </>
-                )}
-              </Button>
-            </CardContent>
-          </Card>
-
-          {history.length > 0 && (
-            <Card>
-              <CardHeader className="flex-row items-center justify-between">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <History className="h-4 w-4" />
-                  Recent queries
-                </CardTitle>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    clearHistory()
-                    setHistory([])
-                  }}
-                >
-                  <Trash2 className="h-4 w-4" />
-                  Clear
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-12">
+          <div className="space-y-10">
+            <form
+              className="space-y-3"
+              onSubmit={(event) => {
+                event.preventDefault()
+                linkMutation.mutate(soundcloudUrl)
+              }}
+            >
+              <Label htmlFor="sc-url" className="text-xl font-semibold">
+                SoundCloud link
+              </Label>
+              <p className="text-muted-foreground">
+                Matched by title and artist, not by its audio.
+              </p>
+              <div className="flex gap-2">
+                <Input
+                  id="sc-url"
+                  type="url"
+                  placeholder="https://soundcloud.com/artist/track"
+                  value={soundcloudUrl}
+                  onChange={(event) => setSoundcloudUrl(event.target.value)}
+                  disabled={globalPending}
+                />
+                <Button type="submit" disabled={!soundcloudUrl.trim() || globalPending}>
+                  {linkMutation.isPending && <Loader2 className="animate-spin" />}
+                  Look it up
                 </Button>
-              </CardHeader>
-              <CardContent>
-                <ul className="divide-y divide-border">
-                  {history.map((h) => (
-                    <li
-                      key={h.id}
-                      className="flex items-center justify-between gap-3 py-2.5 text-sm"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate font-medium">{h.filename}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {h.topMatch
-                            ? `→ ${h.topMatch.filename}`
-                            : "No match"}{" "}
-                          · {timeAgo(h.timestamp)}
-                        </div>
-                      </div>
-                      <ConfidenceBadge label={h.confidenceLabel} />
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
-          )}
+              </div>
+            </form>
+
+            <section className="space-y-3">
+              <h2 className="text-xl font-semibold">Whole track</h2>
+              <p className="text-muted-foreground">
+                Upload it from its start. Short clips rarely match here.
+              </p>
+              {status && !uploadsReady ? (
+                <div className="rounded-xl bg-secondary p-5">
+                  <p className="font-semibold">Uploads need setting up on the server first</p>
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                    {!status.acoustid_configured && (
+                      <li>
+                        Set WAVEID_ACOUSTID_API_KEY in waveid_platform/.env. Keys are free at
+                        acoustid.org.
+                      </li>
+                    )}
+                    {!status.fpcalc_available && (
+                      <li>Install Chromaprint and set FPCALC in the same file.</li>
+                    )}
+                  </ul>
+                </div>
+              ) : (
+                <>
+                  <FileDropzone
+                    title="Drop a whole track here"
+                    hint="WAV, MP3 or AU, up to 150 MB"
+                    file={globalFile}
+                    onFile={setGlobalFile}
+                    disabled={globalPending}
+                    playing={playing}
+                  />
+                  {globalFile && (
+                    <>
+                      <WaveformPlayer file={globalFile} onPlaying={setPlaying} />
+                      <Button
+                        className="w-full"
+                        size="lg"
+                        disabled={globalPending || !uploadsReady}
+                        onClick={() => uploadMutation.mutate(globalFile)}
+                      >
+                        {uploadMutation.isPending && <Loader2 className="animate-spin" />}
+                        Look it up
+                      </Button>
+                    </>
+                  )}
+                </>
+              )}
+            </section>
+          </div>
+
+          <section aria-label="Results" className="rounded-xl bg-card p-5 sm:p-7">
+            <h2 className="text-xl font-semibold">Results</h2>
+            <div className="mt-3">
+              {globalPending ? (
+                <div className="space-y-3">
+                  <Skeleton className="h-24 w-full" />
+                  <Skeleton className="h-24 w-full" />
+                </div>
+              ) : globalResult ? (
+                <IdentifyResults result={globalResult} />
+              ) : (
+                <p className="text-muted-foreground">
+                  Matches from AcoustID and MusicBrainz appear here, with links to listen.
+                </p>
+              )}
+            </div>
+          </section>
         </div>
       )}
     </div>

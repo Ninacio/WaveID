@@ -120,7 +120,7 @@ export interface MixSection {
   rate: number
   semitones: number
   fit: number
-  /** "low": heard only faintly, but in step over several pieces. */
+  /** A song heard only faintly is judged by how long it lines up and how well the voice fits. */
   confidence_label: "high" | "medium" | "low"
 }
 
@@ -130,12 +130,17 @@ export interface MixResponse {
   /** Seconds of the clip listened to so far. */
   heard: number
   done: boolean
+  /** How loud the clip is along its length, 0 to 1. Only once the scan is done, and missing
+   * from checks saved before there was one. */
+  outline?: number[]
 }
 
 export interface DuplicateInfo {
   track_id: string
   filename: string
-  similarity: number
+  title: string
+  /** How well the new track's audio fits this one's, at most 1. */
+  fit: number
 }
 
 export interface IngestResponse {
@@ -196,12 +201,13 @@ export async function getTrack(trackId: string): Promise<TrackDetail> {
 }
 
 /** The `duration` seconds of a track's audio from `start`, as WAV. */
-export function getTrackAudioUrl(
-  trackId: string,
-  start: number,
-  duration: number
-): string {
+export function getTrackAudioUrl(trackId: string, start: number, duration: number): string {
   return `${API_BASE}/catalogue/${trackId}/audio?start=${start}&duration=${duration}`
+}
+
+/** The whole stored file of a track. */
+export function getTrackFileUrl(trackId: string): string {
+  return `${API_BASE}/catalogue/${trackId}/audio`
 }
 
 export async function queryClip(file: File): Promise<QueryResponse> {

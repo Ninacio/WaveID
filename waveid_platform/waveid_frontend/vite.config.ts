@@ -28,6 +28,8 @@ export default defineConfig({
     // FastAPI serves the app from here (see waveid_backend/middleware/frontend.py).
     outDir: path.resolve(__dirname, "../waveid_backend/static"),
     emptyOutDir: true,
+    // The server's security policy blocks fonts embedded in the CSS.
+    assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined),
   },
   server: {
     proxy: Object.fromEntries(

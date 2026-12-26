@@ -1,14 +1,7 @@
-import { ExternalLink, Disc3, Music2 } from "lucide-react"
+import { ExternalLink } from "lucide-react"
 
 import type { IdentifyCandidate, IdentifyResponse } from "@/lib/api"
-import { Badge } from "@/components/ui/badge"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Print } from "@/components/lab/print"
 import { Button } from "@/components/ui/button"
 
 const LINK_LABELS: Record<string, string> = {
@@ -24,93 +17,67 @@ function linkLabel(type: string): string {
   return LINK_LABELS[type] ?? type.replace(/_/g, " ")
 }
 
-function CandidateCard({
-  candidate,
-  rank,
-  byName,
-}: {
-  candidate: IdentifyCandidate
-  rank: number
-  byName: boolean
-}) {
-  const pct = Math.round(candidate.score * 100)
+function Candidate({ candidate, byName }: { candidate: IdentifyCandidate; byName: boolean }) {
+  const facts = [
+    byName ? "Same title and artist" : `${Math.round(candidate.score * 100)}% match`,
+    candidate.release,
+    candidate.isrc && `ISRC ${candidate.isrc}`,
+  ].filter(Boolean)
   return (
-    <Card className="border-border/80">
-      <CardHeader className="pb-2">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <CardTitle className="text-base leading-snug">{candidate.title}</CardTitle>
-            <CardDescription className="mt-1">{candidate.artist}</CardDescription>
-          </div>
-          <Badge variant={rank === 0 ? "default" : "secondary"}>#{rank + 1}</Badge>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-3 text-sm">
-        <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-          <span>{byName ? "Same title and artist" : `${pct}% match`}</span>
-          {candidate.release && <span>· {candidate.release}</span>}
-          {candidate.isrc && <span>· ISRC {candidate.isrc}</span>}
+    <li className="flex gap-4 py-4">
+      <Print id={candidate.recording_id ?? candidate.title} resolution={128} className="w-16" />
+      <div className="min-w-0 space-y-2">
+        <div>
+          <p className="text-lg leading-snug font-semibold">{candidate.title}</p>
+          <p>{candidate.artist}</p>
+          <p className="text-sm text-muted-foreground">{facts.join(", ")}</p>
         </div>
         {candidate.links.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {candidate.links.map((link) => (
-              <Button key={link.url} variant="outline" size="sm" asChild>
+              <Button key={link.url} variant="secondary" size="sm" asChild>
                 <a href={link.url} target="_blank" rel="noreferrer">
-                  <ExternalLink className="h-3.5 w-3.5" />
+                  <ExternalLink />
                   {linkLabel(link.type)}
                 </a>
               </Button>
             ))}
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </li>
   )
 }
 
 export function IdentifyResults({ result }: { result: IdentifyResponse }) {
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {result.soundcloud && (
-        <Card className="border-primary/20 bg-primary/5">
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Music2 className="h-4 w-4 text-primary" />
-              SoundCloud source
-            </CardTitle>
-            <CardDescription>
-              {result.soundcloud.title} · {result.soundcloud.artist}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button variant="outline" size="sm" asChild>
-              <a href={result.soundcloud.permalink_url} target="_blank" rel="noreferrer">
-                <ExternalLink className="h-3.5 w-3.5" />
-                Open on SoundCloud
-              </a>
-            </Button>
-          </CardContent>
-        </Card>
+        <p>
+          Looked up{" "}
+          <a
+            href={result.soundcloud.permalink_url}
+            target="_blank"
+            rel="noreferrer"
+            className="font-semibold underline underline-offset-4"
+          >
+            {result.soundcloud.title}
+          </a>{" "}
+          by {result.soundcloud.artist}.
+        </p>
       )}
-
-      <p className="text-sm text-muted-foreground">{result.message}</p>
-
-      {result.candidates.length > 0 ? (
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <Disc3 className="h-4 w-4" />
-            Global matches
-          </div>
-          {result.candidates.map((c, i) => (
-            <CandidateCard
-              key={`${c.recording_id ?? c.title}-${i}`}
-              candidate={c}
-              rank={i}
+      <p className="text-muted-foreground">{result.message}</p>
+      {result.candidates.length > 0 && (
+        <ol className="divide-y divide-border">
+          {result.candidates.map((candidate, index) => (
+            <Candidate
+              key={`${candidate.recording_id ?? candidate.title}-${index}`}
+              candidate={candidate}
               byName={result.source_type === "soundcloud_url"}
             />
           ))}
-        </div>
-      ) : null}
+        </ol>
+      )}
     </div>
   )
 }

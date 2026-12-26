@@ -1,82 +1,81 @@
-@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap");
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@fontsource-variable/anybody/standard.css";
+@import "@fontsource-variable/instrument-sans/standard.css";
 
 @custom-variant dark (&:is(.dark *));
 
 /* ============================================================================
-   WaveID "Signal Lab" tokens
-   Forensic audio-instrument identity: near-black canvas, phosphor-green
-   primary, amber alert accent, monospace data type.
-   Dark is the native mode; light is a "lab daylight" variant.
+   WaveID "Sound Lab" tokens
+   After Ernst Chladni's plates: sand on a vibrating plate gathers into a figure
+   for each note. Ink-blue and brass carry the interface; the plates colour it.
    ========================================================================== */
 
 :root {
-  --radius: 0.375rem;
+  --radius: 0.75rem;
 
-  /* Lab daylight */
-  --background: #f5f8f7;
-  --foreground: #0f1b17;
+  --background: #f2f4fc;
+  --foreground: #15143a;
   --card: #ffffff;
-  --card-foreground: #0f1b17;
+  --card-foreground: #15143a;
   --popover: #ffffff;
-  --popover-foreground: #0f1b17;
+  --popover-foreground: #15143a;
 
-  /* Phosphor green, darkened for paper contrast */
-  --primary: #047857;
-  --primary-foreground: #f6fdfa;
+  --primary: #1f3dff;
+  --primary-foreground: #ffffff;
+  --brass: #ffc629;
+  --ink: #15143a;
 
-  --secondary: #e7edeb;
-  --secondary-foreground: #23332d;
-  --muted: #edf1f0;
-  --muted-foreground: #566761;
+  --secondary: #e1e5fa;
+  --secondary-foreground: #15143a;
+  --muted: #e8ebf9;
+  --muted-foreground: #56587c;
 
-  /* Amber alert channel */
-  --accent: #b45309;
+  /* Verdict colours: used for confidence and nothing else. */
+  --signal: #00734a;
+  --accent: #a84300;
   --accent-foreground: #ffffff;
+  --destructive: #cc1f3b;
 
-  --destructive: #dc2626;
-  --border: #d7e0dd;
-  --input: #d7e0dd;
-  --ring: #047857;
+  --border: #d3d8f0;
+  --input: #b9c0e4;
+  --ring: #1f3dff;
 }
 
 .dark {
-  /* Instrument canvas */
-  --background: #07090b;
-  --foreground: #e8f1ee;
-  --card: #0e131b;
-  --card-foreground: #e8f1ee;
-  --popover: #0e131b;
-  --popover-foreground: #e8f1ee;
+  --background: #0f1033;
+  --foreground: #eef0ff;
+  --card: #181a4a;
+  --card-foreground: #eef0ff;
+  --popover: #1e2159;
+  --popover-foreground: #eef0ff;
 
-  /* Phosphor green */
-  --primary: #00e5a0;
-  --primary-foreground: #04110c;
+  --primary: #ffc629;
+  --primary-foreground: #15143a;
 
-  --secondary: #131a24;
-  --secondary-foreground: #e8f1ee;
-  --muted: #131a24;
-  --muted-foreground: #7f95a9;
+  --secondary: #262a6b;
+  --secondary-foreground: #eef0ff;
+  --muted: #20235c;
+  --muted-foreground: #a9addc;
 
-  /* Amber alert channel */
-  --accent: #ffb020;
-  --accent-foreground: #0a0e13;
+  --signal: #4fe0a4;
+  --accent: #ff9b5e;
+  --accent-foreground: #15143a;
+  --destructive: #ff7488;
 
-  --destructive: #ff4d6d;
-  --border: #1c2836;
-  --input: #1c2836;
-  --ring: #00e5a0;
+  --border: #2e3278;
+  --input: #474ca0;
+  --ring: #ffc629;
 }
 
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 3px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) + 6px);
 
-  --font-sans: "Space Grotesk", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
+  --font-sans: "Instrument Sans Variable", system-ui, -apple-system, sans-serif;
+  --font-display: "Anybody Variable", "Instrument Sans Variable", system-ui, sans-serif;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -92,79 +91,199 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-signal: var(--signal);
+  --color-brass: var(--brass);
+  --color-ink: var(--ink);
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+
+  --ease-settle: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
 }
 
 @layer base {
   * {
     border-color: var(--border);
-    outline-color: color-mix(in oklch, var(--ring) 50%, transparent);
+    outline-color: var(--ring);
+  }
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
   }
   body {
     background-color: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
+  }
+  ::selection {
+    background: var(--brass);
+    color: var(--ink);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  [role="button"] {
+    cursor: pointer;
   }
 }
 
-/* ---- Shared instrument utilities (theme-aware via semantic tokens) ------- */
 @layer utilities {
-  /* Blueprint grid backdrop */
-  .grid-bg {
-    background-image: linear-gradient(
-        color-mix(in srgb, var(--primary) 5%, transparent) 1px,
-        transparent 1px
-      ),
-      linear-gradient(
-        90deg,
-        color-mix(in srgb, var(--primary) 5%, transparent) 1px,
-        transparent 1px
-      );
-    background-size: 48px 48px;
+  /* Headings use the width axis: the same letters, stretched or squeezed. */
+  .display {
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-stretch: 110%;
+    letter-spacing: -0.02em;
+    line-height: 0.98;
+    text-wrap: balance;
+  }
+  .display-narrow {
+    font-stretch: 78%;
   }
 
-  /* Crosshair corner ticks - element must be positioned */
-  .corner-ticks {
-    position: relative;
+  /* A number or word that changes in place. */
+  .swap-in {
+    animation: swap-in 320ms var(--ease-settle);
   }
-  .corner-ticks::before,
-  .corner-ticks::after {
-    content: "";
-    position: absolute;
-    width: 12px;
-    height: 12px;
-    border-color: var(--primary);
-    border-style: solid;
-    opacity: 0.7;
-    pointer-events: none;
+  /* A song's colour runs over the page from the avatar. Set --from to its place. */
+  .plate-spread {
+    animation: plate-spread 800ms var(--ease-settle);
   }
-  .corner-ticks::before {
-    top: -1px;
-    left: -1px;
-    border-width: 2px 0 0 2px;
+  .page-in {
+    animation: page-in 260ms ease-out;
   }
-  .corner-ticks::after {
-    bottom: -1px;
-    right: -1px;
-    border-width: 0 2px 2px 0;
+  .shake {
+    animation: shake 360ms ease-in-out;
   }
+  .spin-record {
+    animation: spin 2.4s linear infinite;
+  }
+  /* Only the pointer and keyboard use it; the bar under it is what shows. */
+  .timeline-range {
+    appearance: none;
+    background: none;
+    touch-action: pan-y;
+  }
+  .timeline-range::-webkit-slider-runnable-track {
+    height: 100%;
+  }
+  .timeline-range::-webkit-slider-thumb {
+    appearance: none;
+    width: 1px;
+    height: 100%;
+    background: none;
+  }
+  .timeline-range::-moz-range-thumb {
+    width: 1px;
+    border: 0;
+    background: none;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
 
-  /* Monospace instrument label */
-  .label-mono {
-    font-family: var(--font-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.18em;
+@keyframes swap-in {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translateY(0.35em);
   }
+}
+@keyframes plate-spread {
+  from {
+    clip-path: circle(0 at var(--from));
+  }
+  to {
+    clip-path: circle(150% at var(--from));
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    filter: blur(5px);
+  }
+}
+@keyframes shake {
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 
-  /* Phosphor text glow (dark mode only - daylight gets none) */
-  .glow-primary {
-    text-shadow: none;
+/* The theme change spreads from the switch, so the two states can't cross-fade. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* Between the crate and a song's page: the record travels, and the rest fades around it. Only
+   named while it does, or the theme change would leave them out. */
+[data-travelling] {
+  [data-travels="vinyl"] {
+    view-transition-name: vinyl;
   }
-  .dark .glow-primary {
-    text-shadow: 0 0 18px color-mix(in srgb, var(--primary) 45%, transparent);
+  [data-travels="sleeve"] {
+    view-transition-name: sleeve;
+  }
+  [data-travels="name"] {
+    view-transition-name: name;
+  }
+}
+[data-travelling]::view-transition-old(root) {
+  animation: fade-out 200ms ease-out both;
+}
+[data-travelling]::view-transition-new(root) {
+  animation: fade-in 300ms 120ms ease-out both;
+}
+::view-transition-group(vinyl),
+::view-transition-group(sleeve),
+::view-transition-group(name) {
+  animation-duration: 560ms;
+  animation-timing-function: var(--ease-settle);
+}
+::view-transition-group(sleeve) {
+  z-index: 2;
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
   }
 }

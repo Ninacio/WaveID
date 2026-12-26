@@ -1,7 +1,7 @@
 import {
   createContext,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -22,15 +22,14 @@ const ThemeContext = createContext<ThemeContextValue | undefined>(undefined)
 function getInitialTheme(): Theme {
   const stored = localStorage.getItem(STORAGE_KEY)
   if (stored === "dark" || stored === "light") return stored
-  return window.matchMedia("(prefers-color-scheme: light)").matches
-    ? "light"
-    : "dark"
+  return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(getInitialTheme)
 
-  useEffect(() => {
+  // Before paint, so a theme change can be captured as one frame.
+  useLayoutEffect(() => {
     const root = document.documentElement
     root.classList.toggle("dark", theme === "dark")
     root.style.colorScheme = theme
@@ -41,8 +40,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     () => ({
       theme,
       setTheme: setThemeState,
-      toggleTheme: () =>
-        setThemeState((t) => (t === "dark" ? "light" : "dark")),
+      toggleTheme: () => setThemeState((t) => (t === "dark" ? "light" : "dark")),
     }),
     [theme]
   )

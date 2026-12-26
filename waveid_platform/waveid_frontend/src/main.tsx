@@ -17,6 +17,9 @@ const queryClient = new QueryClient({
   },
 })
 
+// The app was updated while this tab was open, and the page's old file is gone.
+window.addEventListener('vite:preloadError', () => window.location.reload())
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ThemeProvider>

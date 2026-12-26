@@ -1,31 +1,32 @@
-import type { ComponentType, ReactNode } from "react"
-import type { LucideProps } from "lucide-react"
+import type { ReactNode } from "react"
 
+import { figureFor } from "@/lib/chladni"
+import { Plate } from "@/components/lab/plate"
+
+/** Loose sand: there is nothing here to form a figure yet. */
 export function EmptyState({
-  icon: Icon,
   title,
   description,
   action,
 }: {
-  icon: ComponentType<LucideProps>
   title: string
   description?: string
   action?: ReactNode
 }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-muted/10 px-6 py-14 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        <Icon className="h-6 w-6" />
+    <Plate
+      figure={figureFor(title)}
+      grains={2400}
+      agitation={0.85}
+      className="rounded-xl px-6 py-16 text-center"
+    >
+      <div className="relative mx-auto flex max-w-md flex-col items-center gap-4">
+        <div className="space-y-1.5 rounded-lg bg-brass px-5 py-3">
+          <p className="text-xl font-semibold">{title}</p>
+          {description && <p>{description}</p>}
+        </div>
+        {action}
       </div>
-      <div className="space-y-1">
-        <p className="font-medium">{title}</p>
-        {description && (
-          <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-            {description}
-          </p>
-        )}
-      </div>
-      {action}
-    </div>
+    </Plate>
   )
 }

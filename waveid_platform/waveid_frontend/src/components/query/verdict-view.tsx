@@ -1,173 +1,517 @@
-import { useEffect, useRef } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { useReducedMotion } from "framer-motion"
 import { Copy, Globe } from "lucide-react"
 import { Link } from "react-router-dom"
 
-import type { QueryResponse } from "@/lib/api"
-import { headline, reasons, startTimes } from "@/lib/verdict"
-import { ComparePlayer } from "@/components/query/compare-player"
-import { MixSongs } from "@/components/query/mix-songs"
+import { getCatalogue, type MixResponse, type MixSection, type QueryResponse } from "@/lib/api"
+import { audioLevel } from "@/lib/audio"
+import { figureFor, groundFor } from "@/lib/chladni"
+import { flySand, outOfView, type SandSource } from "@/lib/flying-sand"
+import { count } from "@/lib/format"
 import { useMixScan } from "@/lib/mix-scan"
+import { onPlate } from "@/lib/on-plate"
+import { matchPart, sectionPart } from "@/lib/parts"
+import { useClipTempo } from "@/lib/use-clip-tempo"
+import { useFinds } from "@/lib/use-finds"
+import { useListenAlong, useListening } from "@/lib/use-listen-along"
+import { resultText } from "@/lib/result-text"
+import { clipOutline, makeSlip, toBars } from "@/lib/slip"
+import { useSongNames } from "@/lib/songs"
+import { headline, reasons, startTimes } from "@/lib/verdict"
+import { Print } from "@/components/lab/print"
+import { SoundLines } from "@/components/lab/sound-lines"
+import { ComparePlayer, type Span } from "@/components/query/compare-player"
+import { ListenButton } from "@/components/query/listen-button"
+import { MatchSlip } from "@/components/query/match-slip"
+import { MixSongs } from "@/components/query/mix-songs"
+import { SongHeadline } from "@/components/query/song-headline"
+import { Stage } from "@/components/query/stage"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
+/** `loose` is how restless the sand stays: a sure match lies still on its figure. */
 const LEVEL = {
-  high: { bars: 3, label: "High confidence", tone: "text-primary", legend: "Green" },
-  medium: { bars: 2, label: "Medium confidence", tone: "text-accent", legend: "Amber" },
-  low: { bars: 1, label: "Low confidence", tone: "text-muted-foreground", legend: "Highlighted" },
+  high: { bars: 3, label: "High confidence", tone: "text-signal", legend: "Green", loose: 0 },
+  medium: {
+    bars: 2,
+    label: "Medium confidence",
+    tone: "text-accent",
+    legend: "Orange",
+    loose: 0.5,
+  },
+  low: {
+    bars: 1,
+    label: "Low confidence",
+    tone: "text-muted-foreground",
+    legend: "Darker",
+    loose: 0.92,
+  },
 }
+
+/** What the page says about a song the scan has just turned up. */
+const FIND = { high: "Found", medium: "Sounds like", low: "Might be" }
+
+const NONE: MixSection[] = []
+
+/** How long the sand tries one song's figure before the next. */
+const TRY_MS = 6000
 
 export function VerdictView({
   result,
   file,
+  saved,
+  when,
+  fresh,
+  onScan,
+  onRescan,
   onReset,
   onCopy,
   onSearchGlobal,
 }: {
-  result: QueryResponse
+  /** Null while the clip as a whole is still being compared. */
+  result: QueryResponse | null
+  /** Empty if the clip is no longer kept. */
   file: File
+  /** The scan of a check that is being looked at again; it isn't repeated. */
+  saved?: MixResponse
+  /** When the clip was checked, if that is known. */
+  when?: number
+  /** Whether it has just been checked, rather than opened again. */
+  fresh: boolean
+  /** Gets what the scan has found, at each step. */
+  onScan?: (mix: MixResponse) => void
+  /** Scans the clip afresh. */
+  onRescan?: () => void
   onReset: () => void
-  onCopy: () => void
+  onCopy: (text: string) => void
   onSearchGlobal: () => void
 }) {
+  const reduced = useReducedMotion()
+  const hero = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     window.scrollTo({ top: 0 })
     heading.current?.focus({ preventScroll: true })
   }, [result])
 
-  const [top, ...others] = result.matches
-  const scan = useMixScan(file, result.query_duration)
+  const [playing, setPlaying] = useState<string | null>(null)
+  const [top, ...others] = result?.matches ?? []
+  const duration = result?.query_duration ?? 0
+  const scan = useMixScan(file, duration, saved, onScan)
   // A clip holding several songs has no single verdict: the list is the answer.
-  const songs = new Set(scan.data?.sections.map((s) => s.track_id)).size
-  const isMix = songs >= 2
-  // Until the scan ends, a weak verdict on the whole clip would only mislead.
-  const listening = scan.isFetching && !scan.data && result.confidence_label !== "high"
+  const scanned = scan.data ?? scan.progress
+  const songs = new Set(scanned?.sections.map((s) => s.track_id)).size
+  // So is one song clearly heard within a clip that doesn't match as a whole.
+  const isMix =
+    !!scan.data &&
+    (songs >= 2 ||
+      (result?.confidence_label === "low" &&
+        scan.data.sections.some((s) => s.confidence_label !== "low")))
+  // Until the scan ends, a weak verdict on the whole clip would only mislead, and so
+  // would any verdict once a second song has turned up.
+  const listening =
+    !result || (scan.isFetching && !scan.data && (result.confidence_label !== "high" || songs >= 2))
   const noVerdict = isMix || listening
-  const level = LEVEL[result.confidence_label] ?? LEVEL.low
+  // The avatar's sand carries each find to its place, once.
+  const avatar = useRef<SandSource>(null)
+  const landed = useRef(new Set<string>())
+  const toSleeve = useCallback((id: string, to: HTMLElement) => {
+    if (!avatar.current || landed.current.has(id)) return
+    landed.current.add(id)
+    // The page has turned the plate's colour, so only the other one would show.
+    flySand({ from: avatar.current, to, id, as: "figure", plain: 0 })
+  }, [])
+  const toList = useCallback(
+    (id: string, block: HTMLElement | null, figure: HTMLElement | null) => {
+      const from = avatar.current
+      if (!from) return
+      // What is just below the window still gets sand: it shows where to look.
+      const near = (to: HTMLElement) => outOfView(to) < window.innerHeight / 2
+      if (block && near(block)) flySand({ from, to: block, id, as: "block", plain: 0.6 })
+      if (figure && near(figure)) flySand({ from, to: figure, id, as: "figure", plain: 0.4 })
+    },
+    []
+  )
+  const flies = fresh && !reduced
+  const usualBpm = useClipTempo(file, scanned?.heard, duration)
+
+  const player = useListenAlong(file, !saved)
+  const source = useListening(player, "source") ?? null
+  const heardBpm = useListening(player, "bpm")
+  const bpm = heardBpm === undefined ? usualBpm : heardBpm
+  // The sound stays with the clip for a song that only might be there.
+  const play = useCallback(
+    (found: MixSection) => {
+      if (!player || found.confidence_label === "low") return Promise.resolve()
+      const { track_id, from, seconds, start, rate } = sectionPart(found)
+      // The clip can begin before the track does.
+      const early = Math.max(0, -start / rate)
+      return player.reveal({
+        track_id,
+        from: from + early,
+        to: from + seconds,
+        start: start + early * rate,
+        rate,
+      })
+    },
+    [player]
+  )
+  const find = useFinds((noVerdict && scanned?.sections) || NONE, play)
+  const label = result?.confidence_label ?? "low"
+  const level = LEVEL[label] ?? LEVEL.low
+
+  const { data: catalogue } = useQuery({ queryKey: ["catalogue"], queryFn: getCatalogue })
+  const trying = listening && !find
+  const [turn, setTurn] = useState(0)
+  useEffect(() => {
+    if (!trying || reduced) return
+    const timer = window.setInterval(() => setTurn((now) => now + 1), TRY_MS)
+    return () => window.clearInterval(timer)
+  }, [trying, reduced])
+  const candidate = catalogue?.length ? catalogue[turn % catalogue.length].track_id : file.name
+
+  // A sure answer keeps its song's colour; the page is plain for anything less.
+  const settled = !noVerdict && top && result?.confidence_label === "high" ? top : null
+  const coloured = find ?? settled
+  // A long clip may hold other songs too, so its original waits for the whole scan.
+  const final = scan.isFetching ? null : settled
+  const part = scan.data?.sections.find((s) => s.track_id === final?.track_id)
+  useEffect(() => {
+    if (!player || !final) return
+    const { position } = final
+    if (part) void play(part)
+    else if (position) {
+      // The clip can begin before the track does.
+      const early = Math.max(0, -position.start / position.rate)
+      void player.reveal({
+        track_id: final.track_id,
+        from: early,
+        to: duration,
+        start: position.start + early * position.rate,
+        rate: position.rate,
+      })
+    }
+  }, [player, play, final, part, duration])
+  const checking = listening || !!find
+  const sounding = checking || scan.isFetching
+  const heard = scanned?.heard ?? 0
+  useEffect(() => {
+    if (!player) return
+    player.heard = heard
+    player.setActive(sounding)
+  }, [player, heard, sounding])
+  const compare = useCallback(
+    (id: string, on: boolean) => {
+      setPlaying((now) => (on ? id : now === id ? null : now))
+      if (on) player?.stop()
+    },
+    [player]
+  )
+  const players = useMemo(() => ({ now: playing, set: compare }), [playing, compare])
+  const whole = useMemo(() => {
+    if (!top) return null
+    const part = matchPart(top, duration)
+    const spans = top.segments.map((s): Span => [
+      s.query_start - part.from,
+      s.query_end - part.from,
+    ])
+    return { part, spans }
+  }, [top, duration])
+  const ground = coloured ? groundFor(coloured.track_id) : null
+  const shown = find ?? (top && !noVerdict ? top : null)
   const times = top ? startTimes(top) : []
   const where = times.length > 0 && (
-    <span className="font-medium text-foreground">
-      {new Intl.ListFormat("en").format(times)}
-    </span>
+    <span className="font-semibold text-foreground">{new Intl.ListFormat("en").format(times)}</span>
   )
-  const track = top && (
-    <Link
-      to={`/catalogue/${top.track_id}`}
-      className="font-medium break-words text-foreground underline-offset-4 hover:underline"
-    >
-      {top.filename}
-    </Link>
+  const nameSong = useSongNames()
+  const over = !!result && !scan.isFetching
+  const scanOutline = scan.data?.outline
+  const { data: clipBars } = useQuery({
+    queryKey: ["clip-outline", file.name, file.size, file.lastModified],
+    queryFn: () => clipOutline(file, duration),
+    enabled: over && !scanOutline?.length,
+    staleTime: Infinity,
+    gcTime: 0,
+    networkMode: "always",
+  })
+  const outline = useMemo(
+    () => (scanOutline?.length ? toBars(scanOutline) : clipBars),
+    [scanOutline, clipBars]
+  )
+  const slip = useMemo(
+    () =>
+      over && outline !== undefined && catalogue
+        ? makeSlip({
+            filename: file.name,
+            when,
+            result,
+            scan: scan.data,
+            several: isMix,
+            outline,
+            nameSong,
+          })
+        : null,
+    [over, outline, catalogue, file.name, when, result, scan.data, isMix, nameSong]
+  )
+  const words = result ? resultText(file.name, result, scanned, noVerdict, nameSong) : ""
+  /** The song in the headline. A weak match isn't one: it would read as an answer. */
+  const named = !noVerdict && top && label !== "low" ? top : null
+  const sure = top && !noVerdict && (
+    <div className={cn("flex items-center gap-2.5 text-lg font-semibold", level.tone)}>
+      <span className="flex gap-[3px]" aria-hidden="true">
+        {[1, 2, 3].map((bar) => (
+          <span
+            key={bar}
+            className={cn("h-2.5 w-6 rounded-full", bar <= level.bars ? "bg-current" : "bg-border")}
+          />
+        ))}
+      </span>
+      {level.label}
+    </div>
   )
 
   return (
     <div>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-4">
-        <span className="min-w-0 truncate text-sm">{file.name}</span>
-        <div className="flex items-center gap-1">
-          <Button variant="ghost" size="sm" onClick={onCopy}>
-            <Copy />
-            Copy result
-          </Button>
-          <Button variant="link" size="sm" onClick={onReset}>
-            Check another clip
-          </Button>
+      <div ref={hero} style={onPlate(ground)}>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <span data-clear className="min-w-0 truncate text-muted-foreground">
+            {file.name}
+          </span>
+          {result && (
+            <div data-clear className="flex items-center gap-1">
+              <Button variant="ghost" size="sm" onClick={() => onCopy(words)}>
+                <Copy />
+                Copy result
+              </Button>
+              <Button variant="secondary" size="sm" onClick={onReset}>
+                Check another clip
+              </Button>
+            </div>
+          )}
+        </div>
+
+        <div className="grid items-center gap-x-8 gap-y-4 pt-4 pb-10 md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] lg:gap-x-14">
+          {/* Both share one cell, so the page doesn't jump when a song turns up. */}
+          <div className="grid grid-cols-1 items-center *:col-start-1 *:row-start-1">
+            <div
+              data-clear
+              className={cn("w-fit space-y-5 transition-opacity duration-200", find && "opacity-0")}
+            >
+              {named ? (
+                <SongHeadline
+                  id={named.track_id}
+                  song={nameSong(named.track_id, named.filename)}
+                  word={FIND[label]}
+                  spinning={!!playing || !!source}
+                  strikes={flies}
+                  heading={heading}
+                  onSleeve={flies ? toSleeve : undefined}
+                >
+                  {sure}
+                </SongHeadline>
+              ) : (
+                <>
+                  {sure}
+                  <h1
+                    ref={heading}
+                    tabIndex={-1}
+                    className="display text-5xl outline-none sm:text-6xl lg:text-7xl"
+                  >
+                    <SoundLines playing={!!playing || !!source}>
+                      {isMix
+                        ? `${count(songs, "song")} found`
+                        : listening
+                          ? result
+                            ? "Listening for songs"
+                            : "Listening"
+                          : top
+                            ? headline(label)
+                            : "No match found"}
+                    </SoundLines>
+                  </h1>
+                </>
+              )}
+              <p className="max-w-[65ch] text-lg text-muted-foreground">
+                {isMix ? (
+                  songs === 1 ? (
+                    "Part of your clip is a track in your catalogue."
+                  ) : (
+                    "Your clip holds parts of several tracks in your catalogue, listed in the order you hear them."
+                  )
+                ) : !result ? (
+                  catalogue?.length ? (
+                    `Comparing your clip with the ${count(catalogue.length, "song")} in your catalogue.`
+                  ) : (
+                    "Comparing your clip with your catalogue."
+                  )
+                ) : listening ? (
+                  "The clip as a whole doesn't settle on one track, so it's being checked part by part."
+                ) : !top ? (
+                  "Nothing in your catalogue resembles this clip. Add the original track to the catalogue, or search global databases."
+                ) : label === "high" ? (
+                  <>
+                    {headline(label)}.
+                    {where &&
+                      (times.length > 1
+                        ? " Your clip is a part that it plays at "
+                        : " Your clip starts at ")}
+                    {where}
+                    {where && (times.length > 1 ? "." : " in the track.")}
+                  </>
+                ) : label === "medium" ? (
+                  <>
+                    {headline(label)}.{where && " Your clip fits best at "}
+                    {where}
+                    {where && "."} Listen to both before you decide.
+                  </>
+                ) : (
+                  <>
+                    The closest track is{" "}
+                    <Link
+                      to={`/catalogue/${top.track_id}`}
+                      className="font-semibold break-words text-foreground underline decoration-2 underline-offset-4 hover:decoration-primary"
+                    >
+                      {nameSong(top.track_id, top.filename).name}
+                    </Link>
+                    , but there isn&apos;t enough to say it&apos;s the same song.
+                  </>
+                )}
+              </p>
+              {!noVerdict && (!top || result.confidence_label === "low") && (
+                <Button variant="outline" className="mt-2" onClick={onSearchGlobal}>
+                  <Globe />
+                  Search global databases
+                </Button>
+              )}
+            </div>
+            {/* The list below announces the same songs. */}
+            {find && (
+              <div
+                key={find.track_id}
+                data-clear
+                className="swap-in relative w-fit max-w-full"
+                aria-hidden="true"
+              >
+                <SongHeadline
+                  id={find.track_id}
+                  song={nameSong(find.track_id, find.filename)}
+                  word={FIND[find.confidence_label]}
+                  spinning={!!source}
+                  strikes={flies}
+                  onSleeve={flies ? toSleeve : undefined}
+                />
+              </div>
+            )}
+          </div>
+          <Stage
+            hero={hero}
+            source={avatar}
+            figure={figureFor(trying ? candidate : (shown?.track_id ?? file.name))}
+            ground={ground}
+            agitation={
+              find
+                ? LEVEL[find.confidence_label].loose * 0.7
+                : listening
+                  ? 0.6
+                  : isMix
+                    ? 0
+                    : top
+                      ? level.loose
+                      : 1
+            }
+            bpm={bpm}
+            resting={!checking && !playing && !source}
+            cheer={coloured?.track_id ?? null}
+            level={playing || source ? audioLevel : null}
+            follow={source && player ? player.beat : null}
+            band={!!result && !noVerdict}
+            className="mx-auto h-80 w-full max-w-md md:h-112"
+          >
+            {(sounding || source) && <ListenButton player={player} />}
+          </Stage>
         </div>
       </div>
 
-      <div className="space-y-3 pt-8 pb-8 sm:pt-11">
-        {top && !noVerdict && (
-          <div className={cn("flex items-center gap-2.5 font-medium", level.tone)}>
-            <span className="flex gap-[3px]" aria-hidden="true">
-              {[1, 2, 3].map((bar) => (
-                <span
-                  key={bar}
-                  className={cn("h-1.5 w-4", bar <= level.bars ? "bg-current" : "bg-border")}
-                />
-              ))}
-            </span>
-            {level.label}
-          </div>
+      {/* Clear of the edge where the colour ends. */}
+      {!noVerdict && <div className="h-8" />}
+
+      <div
+        className={cn(
+          "grid grid-cols-1 items-start gap-12",
+          top && "xl:grid-cols-[minmax(0,1fr)_21rem]"
         )}
-        <h1
-          ref={heading}
-          tabIndex={-1}
-          className="text-4xl leading-[1.05] font-semibold tracking-tight text-balance outline-none sm:text-6xl"
-        >
-          {isMix
-            ? `${songs} songs found`
-            : listening
-              ? "Listening for songs"
-              : top
-              ? headline(result.confidence_label)
-              : "No match found"}
-        </h1>
-        <p className="max-w-[65ch] text-lg text-muted-foreground">
-          {isMix ? (
-            "Your clip holds parts of several tracks in your catalogue, listed in the order you hear them."
-          ) : listening ? (
-            "The clip as a whole doesn't settle on one track, so it's being checked part by part."
-          ) : !top ? (
-            "Nothing in your catalogue resembles this clip. Add the original track to the catalogue, or search global databases."
-          ) : result.confidence_label === "high" ? (
+      >
+        <div className="min-w-0">
+          {scan.fetchStatus !== "idle" || scan.data || scan.isError ? (
+            <MixSongs
+              scan={scan}
+              file={file}
+              playing={players}
+              compareFirst={isMix}
+              onRescan={file.size ? onRescan : undefined}
+              onArrive={flies ? toList : undefined}
+            />
+          ) : null}
+
+          {top && whole && !noVerdict && (
             <>
-              Your clip matches {track}
-              {where && (times.length > 1 ? ", which plays this part at " : ", starting at ")}
-              {where}.
+              <ComparePlayer
+                file={file}
+                part={whole.part}
+                placed={!!top.position}
+                spans={whole.spans}
+                tone={level.tone}
+                legend={top.segments.length ? level.legend : undefined}
+                playing={players}
+                className="rounded-xl bg-card p-4 sm:p-7"
+              />
+              <dl className="grid gap-x-10 gap-y-6 pt-9 sm:grid-cols-3">
+                {reasons(result, top).map(({ title, detail }) => (
+                  <div key={title}>
+                    <dt className="text-lg font-semibold">{title}</dt>
+                    <dd className="mt-1 text-muted-foreground">{detail}</dd>
+                  </div>
+                ))}
+              </dl>
             </>
-          ) : result.confidence_label === "medium" ? (
-            <>
-              The closest track is {track}.{where && " Your clip fits best at "}
-              {where}
-              {where && "."} Listen to both before you decide.
-            </>
-          ) : (
-            <>The closest track is {track}, but there isn&apos;t enough to say it&apos;s the same song.</>
           )}
-        </p>
-        {!noVerdict && (!top || result.confidence_label === "low") && (
-          <Button variant="outline" className="mt-2" onClick={onSearchGlobal}>
-            <Globe />
-            Search global databases
-          </Button>
-        )}
+
+          {others.length > 0 && !noVerdict && (
+            <section className="mt-12">
+              <h2 className="text-xl font-semibold">Next closest tracks</h2>
+              <p className="mt-1 max-w-[65ch] text-muted-foreground">
+                These came next in a first, rough comparison. That alone doesn&apos;t make them
+                matches.
+              </p>
+              <ul className="mt-2 divide-y divide-border">
+                {others.map((match) => {
+                  const { name, artist } = nameSong(match.track_id, match.filename)
+                  return (
+                    <li key={match.track_id} className="flex items-center gap-4 py-2.5">
+                      <Print id={match.track_id} className="w-11" />
+                      <span className="min-w-0 flex-1">
+                        <Link
+                          to={`/catalogue/${match.track_id}`}
+                          className="block truncate font-medium underline-offset-4 hover:underline"
+                        >
+                          {name}
+                        </Link>
+                        {artist && (
+                          <span className="block truncate text-sm text-muted-foreground">
+                            {artist}
+                          </span>
+                        )}
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          )}
+        </div>
+        {result && <MatchSlip slip={slip} text={words} fresh={fresh} />}
       </div>
-
-      {scan.fetchStatus !== "idle" || scan.data || scan.isError ? <MixSongs scan={scan} /> : null}
-
-      {top && !noVerdict && (
-        <>
-          <ComparePlayer file={file} match={top} tone={level.tone} legend={level.legend} />
-          <dl className="grid gap-x-9 gap-y-5 pt-7 sm:grid-cols-3">
-            {reasons(result, top).map(({ title, detail }) => (
-              <div key={title}>
-                <dt className="text-[17px] font-medium">{title}</dt>
-                <dd className="text-[15px] text-muted-foreground">{detail}</dd>
-              </div>
-            ))}
-          </dl>
-        </>
-      )}
-
-      {others.length > 0 && !noVerdict && (
-        <section className="mt-9 border-t border-border pt-5">
-          <h2 className="text-sm font-medium">Next closest tracks</h2>
-          <ul className="mt-2 divide-y divide-border">
-            {others.map((match) => (
-              <li key={match.track_id} className="flex items-center justify-between gap-4 py-2.5 text-sm">
-                <Link
-                  to={`/catalogue/${match.track_id}`}
-                  className="min-w-0 truncate underline-offset-4 hover:underline"
-                >
-                  {match.filename}
-                </Link>
-                <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                  {(match.similarity * 100).toFixed(1)}% alike
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
     </div>
   )
 }

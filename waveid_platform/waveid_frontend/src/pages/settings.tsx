@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation } from "@tanstack/react-query"
-import { KeyRound, Loader2, Check, Eye, EyeOff } from "lucide-react"
+import { Eye, EyeOff, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { getApiKey, setApiKey, verifyApiKey } from "@/lib/api"
@@ -8,128 +8,115 @@ import { PageHeader } from "@/components/common/page-header"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { cn } from "@/lib/utils"
+
+const LIMITS = [
+  { name: "File size", value: "150 MB" },
+  { name: "Length", value: "60 minutes" },
+  { name: "Formats", value: "WAV, MP3, AU" },
+  { name: "Compared in", value: "2-second windows" },
+]
 
 export function SettingsPage() {
   const [key, setKey] = useState(getApiKey())
   const [reveal, setReveal] = useState(false)
+  // Counts failed tests, so the field shakes again on each one.
+  const [wrong, setWrong] = useState(0)
 
   const verify = useMutation({
     mutationFn: (k: string) => verifyApiKey(k),
     onSuccess: (res) => {
-      if (res.authenticated) toast.success("API key is valid.")
-      else toast.error("API key is invalid.")
+      if (res.authenticated) toast.success("This key works.")
+      else {
+        setWrong((count) => count + 1)
+        toast.error("The server doesn't accept this key.")
+      }
     },
     onError: (err: Error) => toast.error(err.message),
   })
 
   const save = () => {
     setApiKey(key.trim())
-    toast.success("API key saved to this browser.")
+    toast.success("Key saved.")
   }
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Settings"
-        description="Configure how this client talks to the WaveID backend."
-      />
+    <div className="space-y-10">
+      <PageHeader title="Settings" />
 
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4" />
-            API key
-          </CardTitle>
-          <CardDescription>
-            Required for ingesting tracks and clearing the catalogue when the
-            backend runs with authentication enabled. Stored locally in this
-            browser only.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="api-key">Key</Label>
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Input
-                  id="api-key"
-                  type={reveal ? "text" : "password"}
-                  value={key}
-                  onChange={(e) => setKey(e.target.value)}
-                  placeholder="Enter your WaveID API key"
-                  className="pr-10"
-                />
-                <button
-                  type="button"
-                  onClick={() => setReveal((r) => !r)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  aria-label={reveal ? "Hide key" : "Show key"}
-                >
-                  {reveal ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-            </div>
+      <section className="grid gap-x-12 gap-y-5 md:grid-cols-[18rem_minmax(0,1fr)]">
+        <div className="space-y-2">
+          <h2 className="text-xl font-semibold">API key</h2>
+          <p className="text-muted-foreground">
+            Needed to add, edit or delete songs if your server asks for one. Saved in this browser
+            only.
+          </p>
+        </div>
+        <form
+          className="max-w-xl space-y-4 rounded-xl bg-card p-5 sm:p-7"
+          onSubmit={(event) => {
+            event.preventDefault()
+            save()
+          }}
+        >
+          <Label htmlFor="api-key">Key</Label>
+          <div key={wrong} className={cn("relative", wrong > 0 && "shake")}>
+            <Input
+              id="api-key"
+              type={reveal ? "text" : "password"}
+              autoComplete="off"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder="Enter your WaveID API key"
+              className="pr-11"
+            />
+            <button
+              type="button"
+              onClick={() => setReveal((r) => !r)}
+              className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-full p-1.5 text-muted-foreground hover:text-foreground"
+              aria-label={reveal ? "Hide key" : "Show key"}
+            >
+              {reveal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+            </button>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={save}>
-              <Check className="h-4 w-4" />
-              Save
-            </Button>
+            <Button type="submit">Save key</Button>
             <Button
-              variant="outline"
+              type="button"
+              variant="secondary"
               onClick={() => verify.mutate(key.trim())}
               disabled={!key.trim() || verify.isPending}
             >
-              {verify.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <KeyRound className="h-4 w-4" />
-              )}
+              {verify.isPending && <Loader2 className="animate-spin" />}
               Test key
             </Button>
           </div>
-        </CardContent>
-      </Card>
+        </form>
+      </section>
 
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>Upload limits</CardTitle>
-          <CardDescription>
-            Enforced by the backend on every upload.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <dl className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              <dt className="text-muted-foreground">Max file size</dt>
-              <dd className="font-medium">150 MB</dd>
+      <section className="grid gap-x-12 gap-y-5 md:grid-cols-[18rem_minmax(0,1fr)]">
+        <div className="space-y-2">
+          <h2 className="text-xl font-semibold">Upload limits</h2>
+          <p className="text-muted-foreground">The server checks every upload against these.</p>
+        </div>
+        <dl className="grid max-w-xl grid-cols-2 gap-x-6 gap-y-5">
+          {LIMITS.map(({ name, value }) => (
+            <div key={name}>
+              <dt className="text-muted-foreground">{name}</dt>
+              <dd className="text-lg font-semibold">{value}</dd>
             </div>
-            <div>
-              <dt className="text-muted-foreground">Max duration</dt>
-              <dd className="font-medium">60 minutes</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Accepted formats</dt>
-              <dd className="font-medium">WAV, MP3, AU</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Segment length</dt>
-              <dd className="font-medium">2s (1s hop)</dd>
-            </div>
-          </dl>
-        </CardContent>
-      </Card>
+          ))}
+        </dl>
+      </section>
+
+      <section className="grid gap-x-12 gap-y-5 md:grid-cols-[18rem_minmax(0,1fr)]">
+        <h2 className="text-xl font-semibold">For developers</h2>
+        <Button variant="secondary" className="w-fit" asChild>
+          <a href="/docs" target="_blank" rel="noreferrer">
+            Open the API docs
+          </a>
+        </Button>
+      </section>
     </div>
   )
 }

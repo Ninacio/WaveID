@@ -1,106 +1,168 @@
-import { useCallback, useRef, useState } from "react"
-import { FileAudio, UploadCloud, X } from "lucide-react"
+import { useRef, useState } from "react"
+import { X } from "lucide-react"
+import { toast } from "sonner"
 
+import { audioLevel } from "@/lib/audio"
+import { BRASS, figureFor, groundFor, HOUSE_FIGURE } from "@/lib/chladni"
+import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { Plate } from "@/components/lab/plate"
 import { Button } from "@/components/ui/button"
 
 const ACCEPTED = [".wav", ".mp3", ".au"]
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+export function isAudioFile(file: File): boolean {
+  return ACCEPTED.some((extension) => file.name.toLowerCase().endsWith(extension))
 }
 
+/** The plate you drop a clip onto. The sand jumps while a file hangs over it, and
+ * settles into a figure once one lands. */
 export function FileDropzone({
   file,
   onFile,
   disabled,
-  hint = "WAV, MP3, or AU · max 150 MB",
+  title = "Drop a clip here",
+  hint = "WAV, MP3 or AU, up to 150 MB and 60 minutes",
+  playing = false,
+  onOver,
+  className,
+  children,
 }: {
   file: File | null
   onFile: (file: File | null) => void
   disabled?: boolean
+  title?: string
   hint?: string
+  /** Whether the picked file is playing, so the sand can move to it. */
+  playing?: boolean
+  /** Told when a file starts and stops hanging over it. */
+  onOver?: (over: boolean) => void
+  className?: string
+  /** Lies here instead of a plate of its own, on a page that has its own sand. */
+  children?: React.ReactNode
 }) {
-  const inputRef = useRef<HTMLInputElement>(null)
-  const [dragActive, setDragActive] = useState(false)
-
-  const handleFiles = useCallback(
-    (files: FileList | null) => {
-      const picked = files?.[0]
-      if (picked) onFile(picked)
-    },
-    [onFile]
-  )
-
-  if (file) {
-    return (
-      <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/40 p-4">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary">
-          <FileAudio className="h-5 w-5" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{file.name}</div>
-          <div className="text-xs text-muted-foreground">
-            {formatBytes(file.size)}
-          </div>
-        </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => onFile(null)}
-          disabled={disabled}
-          aria-label="Remove file"
-        >
-          <X className="h-4 w-4" />
-        </Button>
-      </div>
-    )
+  const input = useRef<HTMLInputElement>(null)
+  const pressed = useRef({ x: 0, y: 0 })
+  const [over, show] = useState(false)
+  const setOver = (now: boolean) => {
+    show(now)
+    onOver?.(now)
   }
 
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={() => !disabled && inputRef.current?.click()}
-      onKeyDown={(e) => {
-        if ((e.key === "Enter" || e.key === " ") && !disabled)
-          inputRef.current?.click()
-      }}
-      onDragOver={(e) => {
-        e.preventDefault()
-        if (!disabled) setDragActive(true)
-      }}
-      onDragLeave={() => setDragActive(false)}
-      onDrop={(e) => {
-        e.preventDefault()
-        setDragActive(false)
-        if (!disabled) handleFiles(e.dataTransfer.files)
-      }}
-      className={cn(
-        "flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-border bg-muted/20 px-6 py-10 text-center transition-colors",
-        dragActive && "border-primary bg-primary/5",
-        disabled && "pointer-events-none opacity-60"
-      )}
-    >
+  const pick = (picked: File | undefined) => {
+    if (!picked) return
+    if (isAudioFile(picked)) onFile(picked)
+    else toast.error("WaveID can't read that file. Use a WAV, MP3 or AU.")
+  }
+
+  const controls = (
+    <>
       <input
-        ref={inputRef}
+        ref={input}
         type="file"
         accept={ACCEPTED.join(",")}
         className="hidden"
-        onChange={(e) => handleFiles(e.target.files)}
+        onChange={(event) => {
+          pick(event.target.files?.[0])
+          // So picking the same file again still counts as a change.
+          event.target.value = ""
+        }}
         disabled={disabled}
       />
-      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-        <UploadCloud className="h-6 w-6" />
+      <div
+        className="relative m-3 flex w-full items-center justify-between gap-3 rounded-lg p-3 pl-5"
+        style={{ backgroundColor: "inherit" }}
+      >
+        <div data-clear className="min-w-0">
+          <p
+            key={file?.name ?? title}
+            className={cn("swap-in text-xl font-semibold", file && "truncate")}
+          >
+            {over ? "Let go" : (file?.name ?? title)}
+          </p>
+          <p className="text-sm">{file ? formatBytes(file.size) : hint}</p>
+        </div>
+        {file ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hover:bg-black/10 focus-visible:outline-current"
+            onClick={() => onFile(null)}
+            disabled={disabled}
+            aria-label="Remove file"
+          >
+            <X />
+          </Button>
+        ) : (
+          <Button
+            className={cn(
+              !children && "bg-ink text-white hover:bg-ink/85 focus-visible:outline-ink"
+            )}
+            onClick={() => input.current?.click()}
+            disabled={disabled}
+          >
+            Choose a file
+          </Button>
+        )}
       </div>
-      <div>
-        <p className="text-sm font-medium">
-          <span className="text-primary">Drop a file</span> or click to browse
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
-      </div>
+    </>
+  )
+
+  return (
+    <div
+      onPointerDown={(event) => {
+        pressed.current = { x: event.clientX, y: event.clientY }
+      }}
+      onClick={(event) => {
+        // A drag through the sand is not a click.
+        const { x, y } = pressed.current
+        const still = Math.hypot(event.clientX - x, event.clientY - y) < 6
+        const onControl = (event.target as HTMLElement).closest("button, input")
+        if (still && !onControl && !file && !disabled) input.current?.click()
+      }}
+      onDragOver={(event) => {
+        event.preventDefault()
+        if (!disabled) setOver(true)
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false)
+      }}
+      onDrop={(event) => {
+        event.preventDefault()
+        setOver(false)
+        if (!disabled) pick(event.dataTransfer.files[0])
+      }}
+    >
+      {children ? (
+        <div
+          className={cn(
+            "rounded-xl border-2 border-dashed border-input transition-[border-color,scale] duration-300",
+            !file && !disabled && "cursor-pointer hover:border-current",
+            over && "scale-[1.015] border-current",
+            className
+          )}
+        >
+          {children}
+          {controls}
+        </div>
+      ) : (
+        <Plate
+          figure={file ? figureFor(file.name) : HOUSE_FIGURE}
+          ground={file ? groundFor(file.name) : BRASS}
+          grains={7000}
+          agitation={disabled || over ? 1 : 0}
+          level={audioLevel}
+          playing={playing}
+          className={cn(
+            "flex min-h-80 items-end rounded-xl transition-[background-color,scale] duration-300",
+            !file && !disabled && "cursor-pointer",
+            over && "scale-[1.015]",
+            className
+          )}
+        >
+          {controls}
+        </Plate>
+      )}
     </div>
   )
 }

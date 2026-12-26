@@ -1,19 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Loader2, Play, Square } from "lucide-react"
 
-import type { QueryMatch } from "@/lib/api"
-import {
-  audioContext,
-  loadClip,
-  loadStretch,
-  type Lane,
-  type PlayTarget,
-} from "@/lib/compare-audio"
-import { formatTime, trackOffset } from "@/lib/verdict"
+import { audioContext, audioOutput } from "@/lib/audio"
+import { loadLanes, type Lane, type Matched, type Part, type PlayTarget } from "@/lib/compare-audio"
+import { formatTime } from "@/lib/verdict"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
-type Span = [start: number, end: number]
+/** Seconds of the clip, from the start of the part. */
+export type Span = [start: number, end: number]
+
+/** Which player on the page is making sound, so that only one does. */
+export interface Playing {
+  now: string | null
+  /** Told whenever sound starts or stops. */
+  set: (id: string, on: boolean) => void
+}
 
 function LaneRow({
   name,
@@ -37,14 +39,14 @@ function LaneRow({
   playhead: (element: HTMLSpanElement | null) => void
 }) {
   return (
-    <div className="grid items-center gap-x-4 gap-y-1.5 sm:grid-cols-[9.5rem_minmax(0,1fr)]">
+    <div className="grid items-center gap-x-4 gap-y-1.5 sm:grid-cols-[10rem_minmax(0,1fr)]">
       <div className="flex items-baseline justify-between gap-2 sm:block">
-        <div className="text-sm font-medium">{name}</div>
-        <div className="font-mono text-xs text-muted-foreground">{detail}</div>
+        <div className="font-semibold">{name}</div>
+        <div className="text-sm text-muted-foreground">{detail}</div>
       </div>
       <div
         className={cn(
-          "relative h-16 transition-opacity",
+          "relative h-20 transition-opacity",
           lane && "cursor-pointer",
           dimmed && "opacity-35"
         )}
@@ -72,6 +74,7 @@ function LaneRow({
                   y={(64 - height) / 2}
                   width={0.6}
                   height={height}
+                  rx={0.3}
                   className={cn("fill-current", on ? tone : "text-muted-foreground/40")}
                 />
               )
@@ -82,30 +85,41 @@ function LaneRow({
         )}
         <span
           ref={playhead}
-          className="pointer-events-none absolute inset-y-0 w-px bg-foreground opacity-0"
+          className="pointer-events-none absolute inset-y-0 w-0.5 rounded-full bg-foreground opacity-0"
         />
       </div>
     </div>
   )
 }
 
+/** Part of a clip above the same part of a track, to play together or one at a time. */
 export function ComparePlayer({
   file,
-  match,
+  part,
+  placed,
+  spans,
   tone,
   legend,
+  playing: others,
+  className,
 }: {
   file: File
-  match: QueryMatch
+  part: Part
+  /** Whether the place in the track is known, or only a guess. */
+  placed: boolean
+  /** The moments that line up; everything if left out. */
+  spans?: Span[]
   tone: string
-  legend: string
+  legend?: string
+  playing: Playing
+  className?: string
 }) {
-  const offset = trackOffset(match)
-  const start = offset ?? 0
-  // Track seconds per clip second, so an altered clip and the track stay in step.
-  const rate = match.position?.rate ?? 1
+  const id = useId()
+  const { from: clipStart } = part
   const [clip, setClip] = useState<Lane | null>(null)
-  const [reference, setReference] = useState<Lane | null>(null)
+  const [matched, setMatched] = useState<Matched | null>(null)
+  const reference = matched?.lane ?? null
+  const { start, rate } = matched ?? part
   const [error, setError] = useState<string | null>(null)
   const [playing, setPlaying] = useState<PlayTarget | null>(null)
 
@@ -128,19 +142,15 @@ export function ComparePlayer({
     const abort = new AbortController()
     const load = async () => {
       setClip(null)
-      setReference(null)
+      setMatched(null)
       setError(null)
+      if (!file.size) {
+        setError("This browser no longer has the clip. Check it again to hear the two together.")
+        return
+      }
       try {
-        const loaded = await loadClip(file)
-        if (abort.signal.aborted) return
-        setClip(loaded)
-        const stretch = await loadStretch(
-          match.track_id,
-          start,
-          loaded.buffer.duration * rate,
-          abort.signal
-        )
-        if (!abort.signal.aborted) setReference(stretch)
+        const stretch = await loadLanes(file, part, abort.signal, setClip)
+        if (!abort.signal.aborted) setMatched(stretch)
       } catch {
         if (!abort.signal.aborted) {
           setError("Your browser can't play one of these files, so there is no preview.")
@@ -152,7 +162,18 @@ export function ComparePlayer({
       abort.abort()
       stop()
     }
-  }, [file, match.track_id, start, rate, stop])
+  }, [file, part, stop])
+
+  const { now, set } = others
+  useEffect(() => {
+    if (playing === null) return
+    set(id, true)
+    return () => set(id, false)
+  }, [playing, set, id])
+  // Another player on the page has started.
+  useEffect(() => {
+    if (now && now !== id) stop()
+  }, [now, id, stop])
 
   const duration = clip?.buffer.duration ?? 0
 
@@ -164,17 +185,17 @@ export function ComparePlayer({
     await context.resume()
     // A second press can land while the browser is still waking the audio up.
     if (sources.current.length) return
-    const lanes =
-      target === "both" ? [clip, reference] : [target === "clip" ? clip : reference]
+    const lanes = target === "both" ? [clip, reference] : [target === "clip" ? clip : reference]
     const begin = context.currentTime + 0.05
     // On its own the reference plays at its normal speed.
     const length = target === "reference" ? duration * rate : duration
     sources.current = lanes.map((lane) => {
       const source = context.createBufferSource()
       const gain = context.createGain()
-      gain.gain.value = lanes.length > 1 ? 0.6 : 1
+      const level = lane === reference ? (matched?.level ?? 1) : 1
+      gain.gain.value = (lanes.length > 1 ? 0.6 : 1) * level
       source.buffer = lane.buffer
-      source.connect(gain).connect(context.destination)
+      source.connect(gain).connect(audioOutput())
       if (target === "both" && lane === reference) source.playbackRate.value = rate
       source.start(begin, from * lane.buffer.duration)
       return source
@@ -195,15 +216,10 @@ export function ComparePlayer({
     tick()
   }
 
-  const { clipSpans, referenceSpans } = useMemo(
-    () => ({
-      clipSpans: match.segments.map((s): Span => [s.query_start, s.query_end]),
-      referenceSpans: match.segments.map(
-        (s): Span => [s.ref_start - start, s.ref_end - start]
-      ),
-    }),
-    [match.segments, start]
-  )
+  const { clipSpans, referenceSpans } = useMemo(() => {
+    const clipSpans = spans ?? [[0, Infinity]]
+    return { clipSpans, referenceSpans: clipSpans.map(([a, b]): Span => [a * rate, b * rate]) }
+  }, [spans, rate])
 
   const ready = Boolean(clip && reference)
   const controls: { target: PlayTarget; label: string }[] = [
@@ -216,17 +232,16 @@ export function ComparePlayer({
   }
 
   return (
-    <section
-      aria-label="Listen and compare"
-      className="space-y-4 rounded-lg border border-border bg-card p-4 sm:p-6"
-    >
+    <section aria-label="Listen and compare" className={cn("space-y-4", className)}>
       {error ? (
         <p className="text-sm text-muted-foreground">{error}</p>
       ) : (
         <>
           <LaneRow
             name="Your clip"
-            detail={clip ? `0:00 to ${formatTime(duration)}` : "Loading"}
+            detail={
+              clip ? `${formatTime(clipStart)} to ${formatTime(clipStart + duration)}` : "Loading"
+            }
             lane={clip}
             duration={duration}
             spans={clipSpans}
@@ -238,11 +253,11 @@ export function ComparePlayer({
           <LaneRow
             name="Reference"
             detail={
-              match.position
-                ? `${formatTime(start)} to ${formatTime(start + duration * rate)}`
-                : offset === null
-                  ? "from the start"
-                  : `similar part, ${formatTime(start)}`
+              placed
+                ? `${formatTime(Math.max(0, start))} to ${formatTime(start + duration * rate)}`
+                : start
+                  ? `similar part, ${formatTime(Math.max(0, start))}`
+                  : "from the start"
             }
             lane={reference}
             duration={duration * rate}
@@ -272,17 +287,15 @@ export function ComparePlayer({
                 {playing === target ? "Stop" : label}
               </Button>
             ))}
-            {match.segments.length > 0 && (
-              <span className="text-sm text-muted-foreground">
-                {legend}: where they line up
-              </span>
+            {legend && (
+              <span className="text-sm text-muted-foreground">{legend}: where they line up</span>
             )}
           </div>
           {Math.abs(rate - 1) >= 0.02 && (
             <p className="text-sm text-muted-foreground">
               Your clip is about {Math.round(Math.abs(rate - 1) * 100)}%{" "}
-              {rate > 1 ? "faster" : "slower"} than the track, so &ldquo;Play both
-              together&rdquo; adjusts the track to keep them in step.
+              {rate > 1 ? "faster" : "slower"} than the track, so &ldquo;Play both together&rdquo;
+              adjusts the track to keep them in step.
             </p>
           )}
         </>

@@ -8,13 +8,15 @@ function Toaster({ ...props }: ToasterProps) {
     <Sonner
       theme={theme}
       className="toaster group"
-      toastOptions={{
-        style: {
-          background: "var(--card)",
-          color: "var(--card-foreground)",
-          border: "1px solid var(--border)",
-        },
-      }}
+      style={
+        {
+          "--normal-bg": "var(--popover)",
+          "--normal-text": "var(--popover-foreground)",
+          "--normal-border": "var(--border)",
+          "--border-radius": "var(--radius)",
+          fontFamily: "inherit",
+        } as React.CSSProperties
+      }
       {...props}
     />
   )

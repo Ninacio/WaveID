@@ -1,95 +1,156 @@
-# Design System Master File
+# WaveID design system: Sound Lab
 
-> **LOGIC:** When building a specific page, first check `design-system/pages/[page-name].md`.
-> If that file exists, its rules **override** this Master file.
-> If not, strictly follow the rules below.
+In 1787 Ernst Chladni put sand on a brass plate, drew a violin bow along its edge, and
+watched the sand settle into a figure. Each note had its own. That is the picture WaveID is
+built on: a sound, however it is played, settles into something you can recognise.
 
----
+## Ideas to keep
 
-**Project:** WaveID
-**Identity:** Signal Lab - forensic audio instrument
-**Updated:** 2026-07-03
+- **Every track has a figure and a plate colour.** Both are picked from its ID
+  (`src/lib/chladni.ts`), so a track looks the same in the crate, the catalogue, a verdict
+  and a mix. They are decoration: never say they are computed from the audio, and always
+  show the name beside them.
+- **The sand shows certainty.** High confidence lies still, medium shifts, low never settles.
+- **The page is the plate during a search.** An avatar in headphones, made of sand, stands in
+  front and nods at the clip's own tempo. Behind it the sand of the whole page jumps on the
+  beat and tries one track's figure after another. When a song turns up, the avatar lifts its
+  head, that song's colour runs over the page and the sand settles into its figure, then
+  listening goes on. A sure answer keeps the colour, down to the end of the headline area.
+  Sand keeps off the avatar and off text. The tempo is never shown as a number.
+- **Sound is opt-in.** A check is silent until someone turns sound on, and remembers it. Then
+  the clip plays, the avatar nods on its beats, and a find fades into the original at the same
+  moment of the music. Only do that for a sure or likely match whose sound lines up, and always
+  say which of the two is playing.
+- **Every match can be heard.** Each song found has its part of the clip above the same part of
+  the reference, to play together or one at a time. In a mix they open from the list, one at a
+  time, and the first is open.
+- **A check can be reopened.** Each has its own address and opens again with everything it found.
+  The list of past checks sums up its songs: how many, which, and how many at each confidence.
+- **The home page shows a check, it doesn't describe one.** The same avatar listens at the top.
+  Asked to, it hears each song bent, and the real matcher names it from the three seconds played
+  so far. Then the headline takes the song's name, its colour runs over the page and the original
+  carries on from the same moment. The headline is as wide and as high as the song was stretched
+  and shifted. The sections below follow whichever song was last bent.
+- **The home page is one plate.** One layer of sand stays in the window while the page scrolls
+  over it. The grains that form the avatar pour into the shape of each section in turn: the clip
+  and the songs, the windows, the shortlist, the search, the song's figure, a heap for each result
+  and last the figure in the logo. The page takes a section's plate colour once the reader stays
+  there: it runs out from the shape over two seconds, one colour at a time, and the words change
+  as it reaches them. The first three steps of the method share a colour.
+- **The plates are the colour.** Every other page stays plain around them.
 
----
+## Colour
 
-## Concept
+Tokens live in `src/index.css`.
 
-WaveID proves that a transformed clip came from a reference track. The UI
-reads like **lab equipment**: near-black canvas, phosphor-green readouts,
-amber alert channel, monospace data type, crosshair/reticle details.
-Precision, repeatability, evidence - never "vibey" gradients or decorative
-glassmorphism.
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `background` | `#f2f4fc` | `#0f1033` | Page |
+| `foreground` | `#15143a` | `#eef0ff` | Text |
+| `primary` | `#1f3dff` cobalt | `#ffc629` brass | Main action, current page |
+| `brass`, `ink` | `#ffc629`, `#15143a` | same | Brand; the same in both themes |
+| `signal`, `accent`, `destructive` | | | Confidence and errors, nothing else |
 
-## Global Rules
+The eight plate colours are `GROUNDS` in `src/lib/chladni.ts`. Each comes with the one sand
+colour that reads on it; use them as pairs.
 
-### Color Palette (dark = native mode)
+## Type
 
-| Role | Dark | Light ("lab daylight") | CSS Variable |
-|------|------|------------------------|--------------|
-| Background | `#07090B` | `#F5F8F7` | `--background` |
-| Card / surface | `#0E131B` | `#FFFFFF` | `--card` |
-| Primary (phosphor) | `#00E5A0` | `#047857` | `--primary` |
-| Accent (amber alert) | `#FFB020` | `#B45309` | `--accent` |
-| Destructive | `#FF4D6D` | `#DC2626` | `--destructive` |
-| Muted text | `#7F95A9` | `#566761` | `--muted-foreground` |
-| Border | `#1C2836` | `#D7E0DD` | `--border` |
+- **Anybody** for headings (`display`). Its width axis is the point: letters stretch and
+  squeeze like the audio does. `display-narrow` is the condensed cut.
+- **Instrument Sans** for everything else, with tabular figures.
+- Sentence case. No all-caps labels, no monospace, no small heading above a heading.
 
-Semantics: **primary/green = signal, confirmation, match**. **accent/amber =
-caution, peak-hold, "listen & compare"**. **destructive/red = mismatch, error**.
-Never use accent as a decorative tint - it is an alert channel.
+## Motion
 
-### Typography
+- Motion answers something: a drag, a drop, a result, a sound playing. On the home page the
+  headline stretches once and the avatar sways while it waits; everything else follows the scroll.
+- `swap-in` for a word or number that changes in place, `page-in` for a new page, `shake` for
+  a rejected key. Springs for anything that is picked up or slides.
+- A sure or likely match has the song's name as its headline. A weak one doesn't: it would
+  read as an answer. Never show the embedding similarity as a percentage, because songs that
+  differ score over 90%.
+- Reduced motion shows the finished state: sand already settled, sleeves already out.
 
-- **Display/body:** Space Grotesk (400–700)
-- **Data/labels:** JetBrains Mono (400–600) - all numeric readouts, labels,
-  timestamps, file names
-- Labels use the `.label-mono` utility: mono + uppercase + `0.18em` tracking
-- Numbers are always `tabular-nums`
+## Pieces
 
-### Instrument Utilities (in `src/index.css`)
+| Piece | File |
+| --- | --- |
+| Live plate | `components/lab/plate.tsx` (engine in `lib/sand.ts`) |
+| Avatar on a page of sand | `components/query/stage.tsx` (`lib/listener.ts`, `lib/backdrop.ts`, beat in `lib/tempo.ts`) |
+| Show at the top of the home page | `components/landing/hero.tsx` (`lib/showcase.ts`) |
+| Sound during a check | `components/query/listen-button.tsx` (`lib/listen-along.ts`, `lib/line-up.ts`, `lib/loudness.ts`, `lib/beat.ts`) |
+| Still figure | `components/lab/print.tsx` |
+| Record | `components/lab/vinyl.tsx` |
+| Timeline of a set, to play from | `components/query/set-timeline.tsx` (`lib/set-player.ts`) |
+| Tracklist to copy or save | `components/query/tracklist-export.tsx` (`lib/tracklist.ts`) |
+| Match slip to save or send | `components/query/match-slip.tsx` (what it says in `lib/slip.ts`, drawn by `lib/draw-slip.ts`) |
+| Sand that carries a find | `lib/flying-sand.ts`, sent from `components/query/verdict-view.tsx` |
+| Song in the headline, beside its sleeve | `components/query/song-headline.tsx` |
+| Record crate | `components/lab/crate.tsx`, `lib/open-song.ts` |
+| Headline cut into sound lines | `components/lab/sound-lines.tsx`, `lib/line-sound.ts` |
+| Slider drawn as sound | `components/lab/wave-slider.tsx` |
+| Sliding choice | `components/lab/segmented.tsx` |
+| Sand behind the home page | `components/landing/sand-page.tsx` (engine in `lib/page-sand.ts`, shapes in `lib/sand-shapes.ts`) |
 
-| Utility | Effect |
-|---------|--------|
-| `.grid-bg` | Blueprint grid backdrop tinted by `--primary` |
-| `.corner-ticks` | Crosshair corner brackets on cards (needs `position` set) |
-| `.label-mono` | Monospace uppercase tracked label |
-| `.glow-primary` | Phosphor text glow (dark mode only) |
+## The crate
 
-The landing page additionally uses the scoped `.sl-root` system in
-`src/styles/signal.css` (scanlines, vignette, scan-sweep cards, sl buttons).
+Records stand one behind another, newest in front. Drag or swipe sideways, press one further back,
+use the arrow keys or the colour strip, and the front one tips over onto the pile. Only the
+records near the front are drawn, so the whole catalogue fits. Scrolling down the page never
+flips. The name has a fixed space, so the buttons stay under the pointer. While a song plays,
+flipping on plays the next one.
 
-### Motion
+The record in front opens into its song's page: sleeve, vinyl and name move there and back, by a
+view transition between elements marked `data-travels` (`lib/open-song.ts`). They have to be laid
+out in the first render, because frames and observers wait while the page changes. The crate
+remembers which record was in front. With reduced motion, records change and pages open at once.
 
-Primitives live in `src/components/motion/primitives.tsx`:
+## Headlines cut into sound lines
 
-- `Reveal` / `RevealItem` - fade-rise on scroll, staggered lists
-- `CountUp` - numeric readouts tick up when scrolled into view
+While a song plays, the big letters that name it are cut into lines. Each line follows one part
+of the sound, bass at the bottom and treble at the top, and moves by how far that part stands out
+from the last second or so. In silence the letters are whole. It is for the name of what is heard,
+never for labels or small text. A line moves a tenth of the letter size at most, or narrow names
+get hard to read.
 
-Rules: motion communicates *measurement* (sweeps, counts, streams), not
-decoration. Everything honours `prefers-reduced-motion` with a settled
-static state. Durations 150–700ms; easing `[0.16, 1, 0.3, 1]` for reveals.
+A section heading on the home page, and a song that was just found, swing once as they arrive.
+Reduced motion keeps every headline whole. `SoundLines` goes inside the heading and any link,
+because its content is drawn once per line; the copies are hidden from anything that reads the page.
 
-### Radius
+## Sand that carries a find
 
-Small and technical: `--radius: 0.375rem`. Instrument surfaces are square-ish;
-avoid pill shapes except status chips.
+When a check finds a song, sand leaves the avatar and comes down as the figure on its sleeve, and
+as its block and row in the list if those are in or near the window. It flies once for each find,
+for under two seconds, and keeps off the words where there is room. The name and the confidence never wait for it.
+Grains bound for the list are partly in the plate's colour, because the sand's own can be hard to
+see there. A check that is opened again has no flight, and neither has reduced motion.
 
----
+## The match slip
 
-## Anti-Patterns (Do NOT Use)
+Every finished check prints a paper slip, once its slot is on screen; a check that is opened again
+has it already. It is one canvas drawing, so what is on the page is what gets saved or sent, and it
+stays white in both themes. It says no more than the results do: a weak match names no song in the
+headline, and a scan that was stopped says how far it got. The picture is shown as a `data:` address
+because the server's security headers allow no `blob:` images. The paper comes out in one steady
+feed, after the song's colour has run over the page. Nothing slow may happen while it moves: the
+copy to save or send is drawn once it is out.
 
-- ❌ Purple/indigo gradients, glassmorphism, "AI startup" glow blobs
-- ❌ Decorative emoji, emojis as icons (use Lucide)
-- ❌ Amber/accent as decoration (it means *caution*)
-- ❌ Layout-shifting hovers; instant state changes (use 150–300ms)
-- ❌ Low contrast text (4.5:1 minimum); invisible focus states
-- ❌ Motion without a reduced-motion fallback
+## Sand on the home page
 
-## Pre-Delivery Checklist
+A section gives the sand a shape with `useStation`: where it goes, when it forms, its colours and
+a function that draws it on a canvas. White is the first ink, red the second, and the more
+see-through a part is, the less sand it gets. Mark anything to be read with `data-clear`: loose
+sand and grains on their way keep off it. Text and buttons take the page's colours from the
+usual tokens, so never give them fixed ones. Shapes are worked out ahead of time while the page
+is idle, and nothing runs once the sand lies still. With reduced motion each shape is simply there.
 
-- [ ] Numeric readouts are mono + tabular
-- [ ] Labels use `.label-mono`
-- [ ] Green = match/confirm, amber = caution, red = error (never mixed)
-- [ ] `prefers-reduced-motion` respected
-- [ ] Focus states visible; contrast ≥ 4.5:1
-- [ ] Responsive: 375px, 768px, 1024px, 1440px
+## The bench on the home page
+
+`src/lib/bench.ts` bends a clip of one of four songs and finds it again from its samples
+alone, in a worker. `src/lib/bench-songs.ts` names the songs. Their audio comes from the
+catalogue when the page opens: never add it to the repository. Without them, three
+synthesised tunes stand in. The four have plate colours of their own on the home page, because
+two tracks can get the same colour from their IDs. It is a small version of the audio check with the app's cut-offs
+(0.55 and 0.45). It really matches, so don't replace it with a canned animation, and don't
+quote its results as the app's.

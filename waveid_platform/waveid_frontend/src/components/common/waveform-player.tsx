@@ -2,25 +2,32 @@ import { useEffect, useRef, useState } from "react"
 import WaveSurfer from "wavesurfer.js"
 import { Loader2, Pause, Play } from "lucide-react"
 
+import { audioContext, audioOutput } from "@/lib/audio"
+import { formatDuration } from "@/lib/format"
+import { useTheme } from "@/components/theme/theme-provider"
 import { Button } from "@/components/ui/button"
 
-function formatTime(seconds: number): string {
-  if (!Number.isFinite(seconds)) return "0:00"
-  const m = Math.floor(seconds / 60)
-  const s = Math.floor(seconds % 60)
-  return `${m}:${s.toString().padStart(2, "0")}`
+function themeColors() {
+  const style = getComputedStyle(document.documentElement)
+  const color = (name: string) => style.getPropertyValue(name).trim()
+  return {
+    waveColor: color("--input"),
+    progressColor: color("--primary"),
+    cursorColor: color("--foreground"),
+  }
 }
 
 export function WaveformPlayer({
   file,
   src,
   height = 64,
-  label,
+  onPlaying,
 }: {
   file?: File
   src?: string
   height?: number
-  label?: string
+  /** Told whenever sound starts or stops. */
+  onPlaying?: (playing: boolean) => void
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const wsRef = useRef<WaveSurfer | null>(null)
@@ -47,15 +54,15 @@ export function WaveformPlayer({
     const ws = WaveSurfer.create({
       container: containerRef.current,
       height,
-      waveColor: "#52525b",
-      progressColor: "#8b45c8",
-      cursorColor: "#d4a843",
-      barWidth: 2,
+      ...themeColors(),
+      barWidth: 3,
       barGap: 2,
-      barRadius: 2,
+      barRadius: 3,
       url: audioUrl,
     })
     wsRef.current = ws
+    // Through the shared output, so the plates can move to it.
+    audioContext().createMediaElementSource(ws.getMediaElement()).connect(audioOutput())
 
     ws.on("ready", () => {
       setDuration(ws.getDuration())
@@ -78,41 +85,46 @@ export function WaveformPlayer({
     }
   }, [file, src, height])
 
+  useEffect(() => {
+    onPlaying?.(playing)
+    return () => onPlaying?.(false)
+  }, [playing, onPlaying])
+
+  const { theme } = useTheme()
+  useEffect(() => {
+    wsRef.current?.setOptions(themeColors())
+  }, [theme])
+
+  const toggle = async () => {
+    await audioContext().resume()
+    await wsRef.current?.playPause()
+  }
+
   return (
-    <div className="space-y-1.5">
-      {label && (
-        <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-          {label}
-        </div>
-      )}
-      <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 p-3">
-        <Button
-          type="button"
-          variant="secondary"
-          size="icon"
-          className="h-9 w-9 shrink-0 rounded-full"
-          onClick={() => wsRef.current?.playPause()}
-          disabled={loading || Boolean(error)}
-          aria-label={playing ? "Pause" : "Play"}
-        >
-          {loading ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : playing ? (
-            <Pause className="h-4 w-4" />
-          ) : (
-            <Play className="h-4 w-4" />
-          )}
-        </Button>
-        <div className="min-w-0 flex-1">
-          <div ref={containerRef} />
-          {error && (
-            <p className="mt-1 text-xs text-destructive">{error}</p>
-          )}
-        </div>
-        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-          {formatTime(current)} / {formatTime(duration)}
-        </span>
+    <div className="flex items-center gap-4 rounded-xl bg-card p-3 pr-5">
+      <Button
+        type="button"
+        size="icon"
+        className="size-12"
+        onClick={() => void toggle()}
+        disabled={loading || Boolean(error)}
+        aria-label={playing ? "Pause" : "Play"}
+      >
+        {loading ? (
+          <Loader2 className="animate-spin" />
+        ) : playing ? (
+          <Pause className="fill-current" />
+        ) : (
+          <Play className="translate-x-px fill-current" />
+        )}
+      </Button>
+      <div className="min-w-0 flex-1">
+        <div ref={containerRef} />
+        {error && <p className="mt-1 text-sm text-destructive">{error}</p>}
       </div>
+      <span className="shrink-0 text-sm text-muted-foreground">
+        {formatDuration(current)} / {formatDuration(duration)}
+      </span>
     </div>
   )
 }
