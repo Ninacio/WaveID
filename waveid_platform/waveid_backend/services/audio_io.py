@@ -102,9 +102,9 @@ def load_audio_from_bytes(
     if not contents:
         raise ValueError("Uploaded file is empty.")
 
-    # Decode the file bytes into a waveform, handling WAV and MP3 separately
+    # Decode the file bytes into a waveform, handling MP3 separately
     ext = Path(filename).suffix.lower()
-    if ext == ".wav":
+    if ext in (".wav", ".au"):
         waveform, sr = _read_waveform(io.BytesIO(contents), mono, max_duration_seconds)
     elif ext == ".mp3":
         # ffmpeg decodes MP3 to a temporary WAV. It stops just past the limit, so that

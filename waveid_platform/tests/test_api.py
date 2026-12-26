@@ -5,6 +5,7 @@ import wave
 
 import numpy as np
 import pytest
+import soundfile as sf
 from fastapi.testclient import TestClient
 
 from scripts.isolated_index import isolated_index
@@ -106,6 +107,25 @@ def test_upload_of_something_that_is_not_audio_stores_nothing():
     assert response.status_code == 400
     assert client.get("/catalogue").json() == []
     assert not main.REFERENCE_DIR.exists()
+
+
+def _au(samples: np.ndarray) -> bytes:
+    out = io.BytesIO()
+    sf.write(out, samples, RATE, format="AU", subtype="PCM_16")
+    return out.getvalue()
+
+
+def test_au_files_can_be_added_and_queried():
+    def post(route: str, samples: np.ndarray):
+        return client.post(route, files={"file": ("tune.au", _au(samples), "audio/basic")})
+
+    added = post("/ingest-track", _song(4))
+    assert added.status_code == 200, added.text
+
+    best = post("/query", _song(4)[5 * RATE : 13 * RATE]).json()["matches"][0]
+
+    assert best["track_id"] == added.json()["track_id"]
+    assert best["position"]["start"] == pytest.approx(5, abs=0.5)
 
 
 def test_query_names_the_track_and_the_place():
