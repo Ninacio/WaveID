@@ -172,6 +172,14 @@ mixes with only the part above 250 Hz of the second song
 were "high" and 10 "medium", and none was wrong. A real remix that lines up for 146 s went
 from "low" to "high". Checks saved in the browser keep the label they were given.
 
+A song under another beat can drop below 0.22 for a while, or fit a repeat of itself better,
+so one playing was listed in pieces. Two sections of a track on one line through it (same
+pitch, speeds within 0.03) are now joined by `bridge` when the voice is there between them:
+followed along the line, its median must reach 0.28, with no two windows in a row below 0.2.
+In a real set where one song came out as four pieces, the voice fitted by 0.24-0.52 all the
+way through and by 0.15 or less before and after, and the song is now one section. With 16 or
+30 s of another song put in the middle, it stays two.
+
 Still open:
 
 - In the first recording one absent song was named "medium" from a single 6 s window, by the

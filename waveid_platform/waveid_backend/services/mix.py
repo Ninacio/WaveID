@@ -12,6 +12,10 @@ and pitch; those sections are marked ``weak`` and may overlap others. How sure t
 depends on how well the voice fits, and for how long: a remix can put another beat
 under a song, and songs with the same beat fit each other by all but the voice. Without
 the voice, a weak section can only extend a surer one of the same track.
+
+Such a song can drop out of hearing for a while, or be heard at another spot that sounds
+the same. Two sections that lie on one line through the track are joined if the voice is
+there all the way between them.
 """
 
 from __future__ import annotations
@@ -52,6 +56,7 @@ WEAK_SECONDS = 16.0  # and how much of the clip they must cover: shorter runs ha
 PROBABLE_VOICE = 0.28
 CONFIDENT_VOICE = 0.35
 CONFIDENT_SECONDS = 24.0
+ABSENT_VOICE = 0.2  # two windows in a row below this, and the track has stopped
 _AHEAD = 3  # windows searched at once while no track is followed
 _LISTEN_EVERY = 2  # windows between searches for a second song under a strong one
 _WEAK_GAP_SECONDS = 6.0  # between the starts of neighbours in a line
@@ -292,6 +297,7 @@ def weak_sections(hits: list[tuple[float, float, dict]]) -> list[dict]:
                 "fit": max(h["fit"] for _, _, h in line),
                 "weak": True,
                 "confidence": _weak_confidence(voice, end - begin),
+                "voices": [hit["voice"] for _, _, hit in line],
             }
         )
     return found
@@ -340,6 +346,57 @@ def add_weak(found: list[dict], hits: list[tuple[float, float, dict]]) -> list[d
     return [s for s in merged if s["confidence"] != "low"]
 
 
+def _voices_between(old: dict, new: dict, waveform: np.ndarray, sr: int) -> list[float] | None:
+    """How well the voice fits, window by window, from where ``old`` ends to where ``new``
+    starts, if both are the same playing of a track. None if they aren't."""
+    span = new["query_begin"] - old["query_begin"]
+    if span <= 0 or old["semitones"] != new["semitones"]:
+        return None
+    rate = (new["reference_begin"] - old["reference_begin"]) / span
+    if max(abs(rate - old["rate"]), abs(rate - new["rate"])) > _WEAK_RATE_STEP:
+        return None
+    voices: list[float] = []
+    # From the first window that reaches into the gap to the last one that does.
+    first = max(old["query_begin"], old["query_end"] - WINDOW_SECONDS + WINDOW_HOP_SECONDS)
+    for begin in np.arange(first, new["query_begin"], WINDOW_HOP_SECONDS):
+        piece = waveform[int(begin * sr) : int((begin + WINDOW_SECONDS) * sr)]
+        start = old["reference_begin"] + (begin - old["query_begin"]) * rate
+        place = start, rate, old["semitones"]
+        found = follow(old["reference_id"], piece, sr, *place)
+        if found:
+            place = found.start, found.rate, found.semitones
+        voices.append(voice_fit(old["reference_id"], piece, sr, *place))
+        if max(voices[-2:]) < ABSENT_VOICE and len(voices) > 1:
+            return None
+    return voices if voices and np.median(voices) >= PROBABLE_VOICE else None
+
+
+def bridge(found: list[dict], waveform: np.ndarray, sr: int = SAMPLE_RATE) -> list[dict]:
+    """``found`` with the sections joined between which their track never stopped."""
+    out: list[dict] = []
+    latest: dict[str, dict] = {}
+    for section in sorted(found, key=lambda s: s["query_begin"]):
+        old = latest.get(section["reference_id"])
+        between = _voices_between(old, section, waveform, sr) if old else None
+        if old is None or between is None:
+            latest[section["reference_id"]] = new = dict(section)
+            out.append(new)
+            continue
+        old["query_end"] = max(old["query_end"], section["query_end"])
+        old["reference_end"] = max(old["reference_end"], section["reference_end"])
+        old["fit"] = max(old["fit"], section["fit"])
+        old["weak"] = old["weak"] and section["weak"]
+        old["voices"] = [*old.get("voices", []), *between, *section.get("voices", [])]
+        old["confidence"] = _surest(
+            old["confidence"],
+            section["confidence"],
+            _weak_confidence(
+                float(np.median(old["voices"])), old["query_end"] - old["query_begin"]
+            ),
+        )
+    return out
+
+
 def sections(
     answers: list[tuple[float, float, dict | None]],
     waveform: np.ndarray,
@@ -347,7 +404,8 @@ def sections(
     hits: list | None = None,
 ) -> list[dict]:
     """What ``scan`` heard, as the app lists it."""
-    return add_weak(trim(merge_overlaps(join(answers)), waveform, sr), hits or [])
+    found = add_weak(trim(merge_overlaps(join(answers)), waveform, sr), hits or [])
+    return bridge(found, waveform, sr)
 
 
 def join(answers: Iterable[tuple[float, float, dict | None]], least_fit: float = PLACED_FIT) -> list[dict]:

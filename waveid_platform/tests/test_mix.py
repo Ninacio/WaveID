@@ -160,6 +160,33 @@ class WeakTest(unittest.TestCase):
         self.assertEqual((found["query_begin"], found["query_end"], found["reference_begin"]), (0, 60, 0))
 
 
+class BridgeTest(unittest.TestCase):
+    """The same track heard twice, 20 s apart, on one line."""
+
+    song = _noise(1, 80)
+
+    def _joined(self, clip: np.ndarray, second_at: float = 40) -> list[tuple[float, float, str]]:
+        def section(begin: float, end: float, at: float) -> dict:
+            return {"reference_id": "song", "query_begin": begin, "query_end": end, "reference_begin": at,
+                    "reference_end": at + end - begin, "rate": 1.0, "semitones": 0, "fit": 0.3,
+                    "weak": True, "confidence": "medium", "voices": [0.5]}  # fmt: skip
+
+        with _stored({"song": self.song}):
+            found = mix.bridge([section(0, 20, 0), section(40, 60, second_at)], clip, _SR)
+        return [(s["query_begin"], s["query_end"], s["confidence"]) for s in found]
+
+    def test_a_track_that_never_stopped_is_one_section(self) -> None:
+        self.assertEqual(self._joined(self.song), [(0, 60, "high")])
+
+    def test_a_track_that_stopped_and_came_back_stays_two(self) -> None:
+        clip = self.song.copy()
+        clip[20 * _SR : 40 * _SR] = _noise(2, 20)
+        self.assertEqual(len(self._joined(clip)), 2)
+
+    def test_a_track_that_jumped_to_another_place_stays_two(self) -> None:
+        self.assertEqual(len(self._joined(self.song, second_at=55)), 2)
+
+
 class VoiceFitTest(unittest.TestCase):
     def test_a_voice_fits_over_another_beat_and_a_beat_alone_does_not(self) -> None:
         def band(low: float, high: float, seed: int) -> np.ndarray:
