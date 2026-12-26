@@ -99,8 +99,18 @@ from 600 generated songs (`scripts/synthetic_songs.py`), ten mixes a set, 4 core
 | level with the music (0 dB) | 64/64, 64/64 | 0, 0 | 17.6 s, 6.5 s |
 | 9 dB above the music | 56/64, 56/64 | 0, 0 | 16.2 s, 11.9 s |
 
-- **Run it on `datasets/shortlist_dev`.** The saving depends on how often windows fit at
-  "high", which generated songs can't settle for real music.
+- On real music (`datasets/shortlist_dev`, ten mixes of 24 minutes a set, 583 songs in the
+  catalogue), comparing today's code with following and trimming switched off against the
+  app as it is:
+
+| Added noise | Songs found (before, after) | Wrong sections | Time per minute |
+| --- | --- | --- | --- |
+| none | 64/64, 64/64 | 0, 0 | 9.8 s, 3.7 s |
+| level with the music (0 dB) | 61/64, 61/64 | 0, 0 | 10.4 s, 7.0 s |
+| 9 dB above the music | 47/64, 47/64 | 0, 0 | 9.7 s, 11.3 s |
+
+- Heavy noise is the weak spot, with or without the speed-up. The slower time there is from
+  one timing run.
 - A crossfade now belongs to one song up to its middle and to the other after it.
 
 ## 4. Later
