@@ -271,12 +271,12 @@ export class PageSand {
     this.wake()
   }
 
-  /** The avatar recognises something, and the sand around it is thrown back. */
-  cheer() {
+  /** The avatar has heard something, and the sand around it is thrown back. */
+  react() {
     const avatar = this.entries.find((entry) => !entry.draw)
     if (!avatar || !this.width) return
     const { x, y } = this.middle(avatar)
-    this.avatar.cheer()
+    this.avatar.react()
     this.loose.burst(x / this.width, y / this.height)
     this.wake()
   }
@@ -421,7 +421,13 @@ export class PageSand {
       const x = box.left + box.width / 2
       const neck = box.bottom - FOOT * size
       clearings.push(
-        { x: x - 0.42 * size, y: neck - 0.9 * size, width: 0.84 * size, height: size, oval: true },
+        {
+          x: x - 0.6 * size,
+          y: neck - 1.12 * size,
+          width: 1.2 * size,
+          height: 1.2 * size,
+          oval: true,
+        },
         { x: x - 0.62 * size, y: neck - 0.1 * size, width: 1.24 * size, height: size, oval: true }
       )
     }

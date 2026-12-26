@@ -1,6 +1,8 @@
 /** Cuts one part out of a sound file without decoding the rest: an hour of music would
  * take gigabytes. */
 
+import { breather } from "@/lib/breather"
+
 /** Frames an MP3 decoder needs before its sound is right. */
 const WARM_UP = 10
 /** Samples an MP3 decoder adds in front of the sound. */
@@ -51,14 +53,22 @@ export interface Cut {
   skip: number
 }
 
-/** Counts every frame up to the part, since the size of a file says little about time. */
-export async function cutMp3(file: File, from: number, seconds: number): Promise<Cut | null> {
+/** Where every frame of an MP3 starts, since the size of a file says little about time. */
+interface Frames {
+  starts: number[]
+  samples: number
+  rate: number
+  /** Samples of silence in front of the sound. */
+  extra: number
+}
+
+async function findFrames(file: File): Promise<Frames | null> {
   const bytes = new Uint8Array(await file.arrayBuffer())
   const starts: number[] = []
   let first: Frame | null = null
   let extra = 0
-  let last = Infinity
-  for (let at = afterTags(bytes); at < bytes.length && starts.length < last;) {
+  const rest = breather()
+  for (let at = afterTags(bytes); at < bytes.length;) {
     const frame = readFrame(bytes, at)
     const next = frame && readFrame(bytes, at + frame.length)
     if (!frame || (!next && at + frame.length < bytes.length - 256 && !first)) {
@@ -74,23 +84,69 @@ export async function cutMp3(file: File, from: number, seconds: number): Promise
       if (isInfo && bytes[info + 120]) {
         extra = ((bytes[info + 141] << 4) | (bytes[info + 142] >> 4)) + DECODER_DELAY
       }
-      last = Math.ceil(((from + seconds) * frame.rate + extra) / frame.samples) + 3
       if (isInfo) {
         at += frame.length
         continue
       }
     }
     starts.push(at)
+    // An hour of music has over a hundred thousand frames.
+    if (starts.length % 1000 === 0) await rest()
     at += frame.length
   }
-  if (!first) return null
-  const wanted = from * first.rate + extra
-  const begin = Math.max(0, Math.floor(wanted / first.samples) - WARM_UP)
+  return first && { starts, samples: first.samples, rate: first.rate, extra }
+}
+
+const known = new WeakMap<File, Promise<Frames | null>>()
+
+function framesOf(file: File) {
+  let frames = known.get(file)
+  if (!frames) {
+    frames = findFrames(file)
+    known.set(file, frames)
+    // It may be readable the next time.
+    frames.catch(() => known.delete(file))
+  }
+  return frames
+}
+
+const frameAt = ({ samples, rate, extra }: Frames, time: number, warmUp: number) =>
+  Math.max(0, Math.floor((time * rate + extra) / samples) - warmUp)
+
+export async function cutMp3(file: File, from: number, seconds: number): Promise<Cut | null> {
+  const frames = await framesOf(file)
+  if (!frames) return null
+  const { starts, samples, rate, extra } = frames
+  const begin = frameAt(frames, from, WARM_UP)
   if (begin >= starts.length) return null
-  const end = starts.length < last ? bytes.length : starts[starts.length - 1]
+  const end = Math.ceil(((from + seconds) * rate + extra) / samples) + 2
   return {
-    bytes: bytes.slice(starts[begin], end).buffer,
-    skip: (wanted - begin * first.samples) / first.rate,
+    bytes: await file.slice(starts[begin], starts[end] ?? file.size).arrayBuffer(),
+    skip: (from * rate + extra - begin * samples) / rate,
+  }
+}
+
+export interface Rest {
+  sound: Blob
+  /** The time in the file at which it begins, just before the one asked for. */
+  begins: number
+  /** The length of the whole file, in seconds. */
+  total: number
+}
+
+/** The rest of an MP3 from a time on, for a player to start at. Asked to jump there itself, a
+ * browser can end up 14 seconds away without knowing it, if the bitrate varies. */
+export async function restOfMp3(file: File, from: number, warmUp = WARM_UP): Promise<Rest | null> {
+  if (/\.wav$/i.test(file.name)) return null
+  const frames = await framesOf(file)
+  if (!frames) return null
+  const { starts, samples, rate, extra } = frames
+  const begin = frameAt(frames, from, warmUp)
+  if (begin >= starts.length) return null
+  return {
+    sound: file.slice(starts[begin], file.size, "audio/mpeg"),
+    begins: (begin * samples - extra) / rate,
+    total: (starts.length * samples - extra) / rate,
   }
 }
 

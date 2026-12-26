@@ -2,7 +2,7 @@
  * That survives a change of pitch, level or sound quality. */
 
 /** Seconds between readings. */
-const STEP = 0.0025
+export const STEP = 0.0025
 /** Readings each level is taken over. */
 const SPAN = 4
 /** The least the note starts must agree for the answer to count. Altered copies of a song
@@ -67,6 +67,16 @@ export class LineUp {
   get late(): number | null {
     const { late, agreement } = this.best
     return agreement < AGREED ? null : late
+  }
+
+  /** The best few answers, in seconds: a loop fits in many places. */
+  likely(count: number): number[] {
+    const { fits, reach } = this
+    const tops = Array.from(fits.keys()).filter((i) => {
+      return fits[i] > 0 && fits[i] >= (fits[i - 1] ?? 0) && fits[i] > (fits[i + 1] ?? 0)
+    })
+    tops.sort((a, b) => fits[b] - fits[a])
+    return tops.slice(0, count).map((i) => (i - reach) * STEP)
   }
 
   /** The best answer, and how well the note starts agree on it, 0 to 1. */

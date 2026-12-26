@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 
 export function DashboardPage() {
   const navigate = useNavigate()
-  const [history] = useState(loadHistory)
+  const [history, setHistory] = useState(loadHistory)
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["catalogue"],
     queryFn: getCatalogue,
@@ -55,6 +55,7 @@ export function DashboardPage() {
       ) : tracks.length === 0 ? (
         <EmptyState
           title="No songs yet"
+          mood="listening"
           description="Add the songs you want to recognise, then check clips against them."
           action={
             <Button className="bg-ink text-white hover:bg-ink/85" asChild>
@@ -79,7 +80,7 @@ export function DashboardPage() {
             }}
           />
         </section>
-        <RecentChecks history={history} limit={4} />
+        <RecentChecks history={history} limit={4} onChange={() => setHistory(loadHistory())} />
       </div>
     </div>
   )

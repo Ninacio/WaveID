@@ -8,9 +8,11 @@ import { audioLevel } from "@/lib/audio"
 import { figureFor, groundFor } from "@/lib/chladni"
 import { flySand, outOfView, type SandSource } from "@/lib/flying-sand"
 import { count } from "@/lib/format"
+import { heardInMix, heardWith, moodFor } from "@/lib/heard"
+import type { Mood } from "@/lib/listener"
 import { useMixScan } from "@/lib/mix-scan"
 import { onPlate } from "@/lib/on-plate"
-import { matchPart, sectionPart } from "@/lib/parts"
+import { matchPart, placesOf, withinTrack } from "@/lib/parts"
 import { useStillSand } from "@/lib/preferences"
 import { useClipTempo } from "@/lib/use-clip-tempo"
 import { useFinds } from "@/lib/use-finds"
@@ -18,6 +20,7 @@ import { useListenAlong, useListening } from "@/lib/use-listen-along"
 import { resultText } from "@/lib/result-text"
 import { clipOutline, makeSlip, toBars } from "@/lib/slip"
 import { useSongNames } from "@/lib/songs"
+import { useTabIcon } from "@/lib/tab-icon"
 import { headline, reasons, startTimes } from "@/lib/verdict"
 import { Print } from "@/components/lab/print"
 import { SoundLines } from "@/components/lab/sound-lines"
@@ -56,6 +59,9 @@ const NONE: MixSection[] = []
 
 /** How long the sand tries one song's figure before the next. */
 const TRY_MS = 6000
+
+/** A song has ended once the scan has heard this much after it. */
+const PASSED_SECONDS = 8
 
 export function VerdictView({
   result,
@@ -140,19 +146,27 @@ export function VerdictView({
   const source = useListening(player, "source") ?? null
   const heardBpm = useListening(player, "bpm")
   const bpm = heardBpm === undefined ? usualBpm : heardBpm
+  const latest = useRef(scanned)
+  const scanning = useRef(scan.isFetching)
+  useEffect(() => {
+    latest.current = scanned
+    scanning.current = scan.isFetching
+  }, [scanned, scan.isFetching])
   // The sound stays with the clip for a song that only might be there.
   const play = useCallback(
     (found: MixSection) => {
       if (!player || found.confidence_label === "low") return Promise.resolve()
-      const { track_id, from, seconds, start, rate } = sectionPart(found)
-      // The clip can begin before the track does.
-      const early = Math.max(0, -start / rate)
+      // The section grows for as long as the scan hears the song.
+      const now = () =>
+        latest.current?.sections.find((s) => {
+          return s.track_id === found.track_id && Math.abs(s.query_start - found.query_start) < 6
+        }) ?? found
       return player.reveal({
-        track_id,
-        from: from + early,
-        to: from + seconds,
-        start: start + early * rate,
-        rate,
+        track_id: found.track_id,
+        places: () => placesOf(now()),
+        whole: () =>
+          !scanning.current || (latest.current?.heard ?? 0) > now().query_end + PASSED_SECONDS,
+        semitones: found.semitones,
       })
     },
     [player]
@@ -182,14 +196,18 @@ export function VerdictView({
     const { position } = final
     if (part) void play(part)
     else if (position) {
-      // The clip can begin before the track does.
-      const early = Math.max(0, -position.start / position.rate)
+      const place = withinTrack({
+        from: 0,
+        to: duration,
+        start: position.start,
+        rate: position.rate,
+        fit: final.fit ?? 1,
+      })
       void player.reveal({
         track_id: final.track_id,
-        from: early,
-        to: duration,
-        start: position.start + early * position.rate,
-        rate: position.rate,
+        places: () => [place],
+        whole: () => true,
+        semitones: position.semitones,
       })
     }
   }, [player, play, final, part, duration])
@@ -220,12 +238,26 @@ export function VerdictView({
   }, [top, duration])
   const ground = coloured ? groundFor(coloured.track_id) : null
   const shown = find ?? (top && !noVerdict ? top : null)
+  // Its headphones show what the avatar hears: the song being tried, then the one found. A
+  // weak match isn't an answer, so they keep the clip's own figure.
+  const sections = scanned?.sections ?? NONE
+  let worn = [file.name]
+  if (find) worn = heardWith(find, sections)
+  else if (listening) worn = [candidate]
+  else if (isMix) worn = heardInMix(sections)
+  else if (top && label !== "low") worn = part ? heardWith(part, sections) : [top.track_id]
+  const [left, right = left] = worn
+  let mood: Mood = "listening"
+  if (find) mood = moodFor([find])
+  else if (isMix) mood = moodFor(sections)
+  else if (!listening) mood = label === "low" ? "nothing" : moodFor([{ confidence_label: label }])
   const times = top ? startTimes(top) : []
   const where = times.length > 0 && (
     <span className="font-semibold text-foreground">{new Intl.ListFormat("en").format(times)}</span>
   )
   const nameSong = useSongNames()
   const over = !!result && !scan.isFetching
+  useTabIcon(!over)
   const scanOutline = scan.data?.outline
   const { data: clipBars } = useQuery({
     queryKey: ["clip-outline", file.name, file.size, file.lastModified],
@@ -422,7 +454,9 @@ export function VerdictView({
             }
             bpm={bpm}
             resting={!checking && !playing && !source}
-            cheer={coloured?.track_id ?? null}
+            mood={mood}
+            cups={[figureFor(left), figureFor(right)]}
+            heard={coloured?.track_id ?? null}
             level={playing || source ? audioLevel : null}
             follow={source && player ? player.beat : null}
             band={!!result && !noVerdict}

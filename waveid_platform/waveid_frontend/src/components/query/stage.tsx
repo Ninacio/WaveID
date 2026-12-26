@@ -12,7 +12,7 @@ import { createPortal } from "react-dom"
 import { Backdrop, type Clearing } from "@/lib/backdrop"
 import type { Figure, Ground } from "@/lib/chladni"
 import type { SandSource } from "@/lib/flying-sand"
-import { FOOT, Listener, plateSide, SPREAD, UNIT } from "@/lib/listener"
+import { FOOT, Listener, plateSide, SPREAD, UNIT, type Mood } from "@/lib/listener"
 import { useStillSand } from "@/lib/preferences"
 import { useTheme } from "@/components/theme/theme-provider"
 import { cn } from "@/lib/utils"
@@ -44,7 +44,9 @@ export function Stage({
   agitation,
   bpm,
   resting,
-  cheer,
+  mood,
+  cups,
+  heard,
   level,
   follow = null,
   hero,
@@ -61,8 +63,12 @@ export function Stage({
   bpm: number | null
   /** The avatar has nothing left to listen to. */
   resting: boolean
+  /** What the avatar makes of what it hears. */
+  mood: Mood
+  /** The figures on its headphones, left and right. */
+  cups: [Figure, Figure]
   /** The avatar reacts whenever this becomes another song. */
-  cheer: string | null
+  heard: string | null
   /** How loud the sound playing is, 0 to 1. Without it the sand moves to the beat. */
   level: (() => number) | null
   /** How far through a beat that sound is, 0 to 1; null while it isn't clear. */
@@ -152,7 +158,13 @@ export function Stage({
       const x = at.x + at.width / 2
       const neck = at.y + at.height - FOOT * size
       const clearings: Clearing[] = [
-        { x: x - 0.42 * size, y: neck - 0.9 * size, width: 0.84 * size, height: size, oval: true },
+        {
+          x: x - 0.6 * size,
+          y: neck - 1.12 * size,
+          width: 1.2 * size,
+          height: 1.2 * size,
+          oval: true,
+        },
         { x: x - 0.62 * size, y: neck - 0.1 * size, width: 1.24 * size, height: size, oval: true },
       ]
       for (const element of top.querySelectorAll("[data-clear]")) {
@@ -190,6 +202,7 @@ export function Stage({
       avatar.current.bpm = bpm
       avatar.current.resting = resting
       avatar.current.follow = follow
+      avatar.current.mood = mood
       avatar.current.wake()
     }
     if (sand.current) {
@@ -201,21 +214,25 @@ export function Stage({
       sand.current.level = still ? null : (both ?? pulse)
       sand.current.wake()
     }
-  }, [ground, theme, bpm, resting, agitation, level, follow, still])
+  }, [ground, theme, bpm, resting, mood, agitation, level, follow, still])
 
   // Keyed by content: callers often build the figure while rendering.
   const shape = JSON.stringify(figure)
   useEffect(() => {
     sand.current?.setFigure(JSON.parse(shape) as Figure)
   }, [shape, still])
+  const worn = JSON.stringify(cups)
+  useEffect(() => {
+    avatar.current?.showOnCups(...(JSON.parse(worn) as [Figure, Figure]))
+  }, [worn, still])
 
   useEffect(() => {
-    if (!cheer || !face.current || !floor.current) return
+    if (!heard || !face.current || !floor.current) return
     const at = onPage(face.current)
     const page = onPage(floor.current)
-    avatar.current?.cheer()
+    avatar.current?.react()
     sand.current?.burst((at.x + at.width / 2) / page.width, (at.y + at.height * 0.45) / page.height)
-  }, [cheer])
+  }, [heard])
 
   useEffect(() => {
     if (still) return

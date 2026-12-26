@@ -64,6 +64,23 @@ class MixTest(unittest.TestCase):
         self.assertAlmostEqual(found[0]["reference_end"], 12.0, delta=0.2)
         self.assertAlmostEqual(found[1]["reference_begin"], 5.0, delta=0.2)
 
+    def test_a_section_is_split_where_its_tempo_or_place_changes(self) -> None:
+        # 16 s at one speed, 16 s at another, then a jump back in the track.
+        starts = [10 + 2.1 * i for i in range(9)]
+        starts += [starts[-1] + 1.96 * i for i in range(1, 9)]
+        starts += [20.0 + 2 * i for i in range(4)]
+        answers = [(2.0 * i, 2.0 * i + 6, _answer("a", start)) for i, start in enumerate(starts)]
+        section = {"reference_id": "a", "query_begin": 0.0, "query_end": answers[-1][1]}
+        parts = mix.steady_parts(section, mix.windows_by_track(answers, [])["a"])
+        self.assertEqual(parts[0]["query_begin"], 0.0)
+        self.assertAlmostEqual(parts[0]["rate"], 1.05, delta=0.01)
+        self.assertAlmostEqual(parts[-1]["reference_begin"], 20.0, delta=0.01)
+        for part in parts:
+            for begin, _, answer in answers:
+                if part["query_begin"] <= begin <= part["query_end"] - 6:
+                    place = part["reference_begin"] + (begin - part["query_begin"]) * part["rate"]
+                    self.assertAlmostEqual(place, answer["start"], delta=0.1)
+
     def test_a_track_that_carries_on_is_not_searched_for_again(self) -> None:
         songs = {"a": _noise(1), "b": _noise(2)}
         heard = np.concatenate([songs["a"][3 * _SR : 17 * _SR], songs["b"][: 10 * _SR]])

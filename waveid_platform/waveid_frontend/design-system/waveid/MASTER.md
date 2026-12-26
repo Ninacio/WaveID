@@ -17,10 +17,31 @@ built on: a sound, however it is played, settles into something you can recognis
   head, that song's colour runs over the page and the sand settles into its figure, then
   listening goes on. A sure answer keeps the colour, down to the end of the headline area.
   Sand keeps off the avatar and off text. The tempo is never shown as a number.
+- **The avatar wears what it hears.** The shells of its headphones
+  show the figure of the song being tried and then of the song found, cut from the
+  same figure as its sleeve. Two different cups mean two songs that play at once. Each result has
+  its own posture (`Mood` in `src/lib/listener.ts`): head up and a bigger nod when sure, head
+  tilted and a cup pressed closer when it might be the song, one cup slipped off when nothing
+  matches. Then the cups show the clip's own figure, never the closest song's. It has no face,
+  hair or name.
+- **The avatar is known by its outline.** It wears thickly padded headphones with large cups, and
+  leans in with its chin over its chest. They have to look worn: the band follows the head closely
+  and slims towards the cups; a solid cushion sits on each ear and a rounded shell closes over it.
+  The figure lies on the outside of the shell, so don't turn the cups to the front to show it.
+  The head shows it: to music it turns from side to side every eight beats and tilts every four,
+  and without music it rests half turned. It stands in for whatever is missing: an empty
+  crate, a song that isn't there, a slip without a match. The logo stays the logo. Only while a
+  clip is being listened to does the avatar take its place in the browser tab (`public/listening.svg`), with
+  plain cups, because a figure turns to mud at that size.
 - **Sound is opt-in.** A check is silent until someone turns sound on, and remembers it. Then
-  the clip plays, the avatar nods on its beats, and a find fades into the original at the same
-  moment of the music. Only do that for a sure or likely match whose sound lines up, and always
-  say which of the two is playing.
+  the clip plays, the avatar nods on its beats, and a find goes over to the original and back at
+  the same moment of the music. The original takes the clip's tempo, the clip runs on unheard
+  underneath, and both changes wait for a note to hide them. Never cut, pause or jump between the
+  two. A song that begins within ten seconds is waited for. To reach any other, the clip is mixed
+  into it like a DJ would: on the beat, at one tempo, over about four seconds, with only one bass
+  at a time. Without a clear beat it is a long, soft fade. Never ask a player to jump to a time in
+  an MP3: browsers land seconds away and don't know it, so give it the file from there on. Only go
+  over for a sure or likely match, and always say which of the two is playing.
 - **Every match can be heard.** Each song found has its part of the clip above the same part of
   the reference, to play together or one at a time. In a mix they open from the list, one at a
   time, and the first is open.
@@ -79,6 +100,7 @@ colour that reads on it; use them as pairs.
 | --- | --- |
 | Live plate | `components/lab/plate.tsx` (engine in `lib/sand.ts`) |
 | Avatar on a page of sand | `components/query/stage.tsx` (`lib/listener.ts`, `lib/backdrop.ts`, beat in `lib/tempo.ts`) |
+| Avatar by itself, on empty pages | `components/lab/avatar.tsx`, `components/common/empty-state.tsx` |
 | Show at the top of the home page | `components/landing/hero.tsx` (`lib/showcase.ts`) |
 | Sound during a check | `components/query/listen-button.tsx` (`lib/listen-along.ts`, `lib/line-up.ts`, `lib/loudness.ts`, `lib/beat.ts`) |
 | Still figure | `components/lab/print.tsx` |

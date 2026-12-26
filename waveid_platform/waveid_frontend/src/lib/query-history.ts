@@ -50,6 +50,14 @@ export function storeHistory(entries: QueryHistoryEntry[]) {
   }
 }
 
+/** Checks taken off the list that can still be put back. */
+export const undoable = new Set<QueryHistoryEntry[]>()
+
+/** Drops the results and clips that no check needs any more. */
+export function tidyChecks() {
+  return tidy([...loadHistory(), ...[...undoable].flat()])
+}
+
 /** Resolves once the result is kept, or at once if this browser won't keep it. */
 export async function keepResult(id: string, file: File, result: QueryResponse) {
   const top = result.matches[0]
@@ -68,9 +76,9 @@ export async function keepResult(id: string, file: File, result: QueryResponse) 
   try {
     // Another check may have started by the time a big clip is stored, so the list is read again.
     await saveResult(id, result)
-    await tidy(loadHistory())
+    await tidyChecks()
     await saveClip(file)
-    await tidy(loadHistory())
+    await tidyChecks()
   } catch {
     // Out of room, or not allowed. Without its clip a check still shows what it found.
   }

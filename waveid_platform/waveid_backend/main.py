@@ -270,6 +270,17 @@ class QueryResponse(BaseModel):
     similarity_gap: float | None = None
 
 
+class SteadyPart(BaseModel):
+    """Part of a section over which the track runs at one speed."""
+
+    query_start: float
+    query_end: float
+    ref_start: float
+    rate: float
+    # How well it fits, at most 1.
+    fit: float
+
+
 class MixSection(BaseModel):
     """One stretch of the clip that comes from one track."""
 
@@ -283,6 +294,7 @@ class MixSection(BaseModel):
     semitones: int
     fit: float
     confidence_label: str
+    parts: list[SteadyPart] = Field(default_factory=list)
 
 
 class MixProgress(BaseModel):
@@ -828,11 +840,11 @@ async def _scan_lines(request: Request, waveform: np.ndarray, sr: int):
         if time.monotonic() - told >= _PROGRESS_SECONDS:
             told = time.monotonic()
             found = mix.add_weak(mix.merge_overlaps(mix.join(answers)), hits)
-            yield _mix_line(_mix_sections(found, answers), answer[1], duration)
+            yield _mix_line(_mix_sections(found, answers, hits), answer[1], duration)
     with _catalogue_lock:
         found = mix.sections(answers, waveform, sr, hits)
     outline = await run_in_threadpool(_outline, waveform)
-    yield _mix_line(_mix_sections(found, answers), duration, duration, True, outline)
+    yield _mix_line(_mix_sections(found, answers, hits), duration, duration, True, outline)
 
 
 def _outline(waveform: np.ndarray, parts: int = 300) -> list[float]:
@@ -856,7 +868,8 @@ def _mix_line(
     return progress.model_dump_json() + "\n"
 
 
-def _mix_sections(found: list[dict], answers: list) -> list[MixSection]:
+def _mix_sections(found: list[dict], answers: list, hits: list) -> list[MixSection]:
+    heard = mix.windows_by_track(answers, hits)
     names = {a["id"]: a["filename"] for _, _, a in answers if a}
     return [
         MixSection(
@@ -870,6 +883,16 @@ def _mix_sections(found: list[dict], answers: list) -> list[MixSection]:
             semitones=s["semitones"],
             fit=s["fit"],
             confidence_label=s["confidence"],
+            parts=[
+                SteadyPart(
+                    query_start=part["query_begin"],
+                    query_end=part["query_end"],
+                    ref_start=part["reference_begin"],
+                    rate=part["rate"],
+                    fit=part["fit"],
+                )
+                for part in mix.steady_parts(s, heard.get(s["reference_id"], {}))
+            ],
         )
         for s in found
     ]

@@ -62,6 +62,7 @@ _LISTEN_EVERY = 2  # windows between searches for a second song under a strong o
 _WEAK_GAP_SECONDS = 6.0  # between the starts of neighbours in a line
 _WEAK_DRIFT_SECONDS = 0.6  # from where the neighbour before says the track should be
 _WEAK_RATE_STEP = 0.03
+_STEADY_SECONDS = 0.08  # how far a window may be from where the tempo so far would have it
 _searchers = ThreadPoolExecutor(_AHEAD, "mix")
 _lookup_lock = threading.Lock()
 
@@ -466,3 +467,61 @@ def merge_overlaps(sections: list[dict]) -> list[dict]:
             latest[section["reference_id"]] = new = dict(section)
             merged.append(new)
     return merged
+
+
+def steady_parts(section: dict, windows: dict[float, tuple[float, dict]]) -> list[dict]:
+    """The stretches of a section over which its track runs at one speed. A DJ may bend the
+    tempo all through a song, or loop part of it, so that the section as a whole says little
+    about the place in the track at any one moment. ``windows`` is one track's, from
+    ``windows_by_track``."""
+    inside = [
+        (begin, end, hit)
+        for begin, (end, hit) in sorted(windows.items())
+        if begin >= section["query_begin"] - WINDOW_HOP_SECONDS
+        and end <= section["query_end"] + WINDOW_HOP_SECONDS
+    ]
+    parts: list[list[tuple[float, float, dict]]] = []
+    slowest = fastest = 0.0  # speeds that every window of the part so far allows
+    for begin, end, hit in inside:
+        if parts:
+            first_begin, _, first = parts[-1][0]
+            span = begin - first_begin
+            low = max(slowest, (hit["start"] - first["start"] - _STEADY_SECONDS) / span)
+            high = min(fastest, (hit["start"] - first["start"] + _STEADY_SECONDS) / span)
+            if begin - parts[-1][-1][0] <= 2 * WINDOW_HOP_SECONDS and low <= high:
+                parts[-1].append((begin, end, hit))
+                slowest, fastest = low, high
+                continue
+        parts.append([(begin, end, hit)])
+        slowest, fastest = hit["rate"] - _WEAK_RATE_STEP, hit["rate"] + _WEAK_RATE_STEP
+    out = []
+    for part in parts:
+        begins = np.array([begin for begin, _, _ in part])
+        starts = np.array([hit["start"] for _, _, hit in part])
+        rate = part[0][2]["rate"]
+        if len(part) > 2:  # fewer say less than the speed each was found at
+            rate = float(np.polyfit(begins, starts, 1)[0])
+        begin = max(part[0][0], section["query_begin"])
+        end = min(part[-1][1], section["query_end"])
+        if end > begin:
+            out.append(
+                {
+                    "query_begin": begin,
+                    "query_end": end,
+                    "reference_begin": float(np.mean(starts + (begin - begins) * rate)),
+                    "rate": rate,
+                    "fit": float(np.mean([hit["fit"] for _, _, hit in part])),
+                }
+            )
+    return out
+
+
+def windows_by_track(
+    answers: list[tuple[float, float, dict | None]], hits: list[tuple[float, float, dict]]
+) -> dict[str, dict[float, tuple[float, dict]]]:
+    """Where each window that a track was heard in puts it, by when the window begins."""
+    out: dict[str, dict[float, tuple[float, dict]]] = {}
+    for begin, end, hit in [*hits, *answers]:
+        if hit:
+            out.setdefault(hit["id"], {})[begin] = (end, hit)
+    return out

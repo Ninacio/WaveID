@@ -13,7 +13,6 @@ import {
   type MixResponse,
   type QueryResponse,
 } from "@/lib/api"
-import { clearChecks } from "@/lib/clear-checks"
 import { keepSound, wantsSound } from "@/lib/listen-along"
 import { clearPendingClip, pendingClip } from "@/lib/pending-clip"
 import { MIX_SECONDS } from "@/lib/mix-scan"
@@ -260,7 +259,8 @@ export function QueryPage() {
           <RecentChecks
             history={history}
             limit={7}
-            onClear={() => clearChecks(() => setHistory(loadHistory()))}
+            clearable
+            onChange={() => setHistory(loadHistory())}
           />
         </div>
       ) : (

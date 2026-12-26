@@ -1,5 +1,6 @@
 import { drawPrint, figureFor, groundFor } from "@/lib/chladni"
 import { formatDuration } from "@/lib/format"
+import { Listener } from "@/lib/listener"
 import { MARK, MARK_WIDTH } from "@/lib/mark"
 import type { Level, Slip } from "@/lib/slip"
 
@@ -164,8 +165,21 @@ class Sheet {
   }
 }
 
-/** The song's figure on its own colour; for no song, sand that never settled. */
-function plate(sheet: Sheet, id: string | null) {
+/** The avatar with a cup slipped off, as dots within a box of this size. */
+function unmoved(filename: string, width: number, height: number) {
+  const canvas = surface(width, height)
+  const avatar = new Listener(canvas, 9000, true)
+  avatar.driven = true
+  avatar.mood = "nothing"
+  avatar.resting = true
+  avatar.showOnCups(figureFor(filename))
+  avatar.finish()
+  const { x, y, shown } = avatar.advance(0)
+  return Array.from(x, (share, i) => [share * width, y[i] * height]).filter((_, i) => shown?.[i])
+}
+
+/** The song's figure on its own colour; for no song, the avatar in sand that never settled. */
+function plate(sheet: Sheet, id: string | null, filename: string) {
   const { y } = sheet
   const height = 138
   const print = surface(1, 1)
@@ -186,15 +200,16 @@ function plate(sheet: Sheet, id: string | null) {
       return x - Math.floor(x)
     }
     for (let i = 0; i < 700; i++) {
+      const across = 6 + scatter(i) * (INNER - 14)
+      // Clear of the avatar.
+      if (Math.abs(across - INNER / 2) < height * 0.42) continue
       on.globalAlpha = 0.35 + 0.5 * scatter(i + 0.7)
-      on.fillRect(
-        EDGE + 6 + scatter(i) * (INNER - 14),
-        y + 6 + scatter(i + 0.3) * (height - 14),
-        1.6,
-        1.6
-      )
+      on.fillRect(EDGE + across, y + 6 + scatter(i + 0.3) * (height - 14), 1.6, 1.6)
     }
     on.globalAlpha = 1
+    for (const [left, top] of unmoved(filename, INNER, height)) {
+      on.fillRect(EDGE + left, y + top, 0.9, 0.9)
+    }
   })
   sheet.y += height
 }
@@ -231,7 +246,7 @@ function lay(slip: Slip): Sheet {
 
   const { song, level } = slip
   if (!slip.songs.length) {
-    plate(sheet, song?.id ?? null)
+    plate(sheet, song?.id ?? null, slip.filename)
     sheet.y += 14
   }
 

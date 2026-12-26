@@ -110,6 +110,15 @@ export interface QueryResponse {
   similarity_gap: number | null
 }
 
+/** Part of a section over which the track runs at one speed. */
+export interface SteadyPart {
+  query_start: number
+  query_end: number
+  ref_start: number
+  rate: number
+  fit: number
+}
+
 export interface MixSection {
   track_id: string
   filename: string
@@ -122,6 +131,8 @@ export interface MixSection {
   fit: number
   /** A song heard only faintly is judged by how long it lines up and how well the voice fits. */
   confidence_label: "high" | "medium" | "low"
+  /** Missing from checks saved before there were any. */
+  parts?: SteadyPart[]
 }
 
 export interface MixResponse {

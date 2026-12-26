@@ -1,5 +1,6 @@
 import type { MixSection, QueryMatch } from "@/lib/api"
 import type { Part } from "@/lib/compare-audio"
+import type { Place } from "@/lib/listen-along"
 import { trackOffset } from "@/lib/verdict"
 
 /** The most of a clip to compare at once: five minutes of sound is already 200 MB. */
@@ -36,4 +37,21 @@ export function matchPart(match: QueryMatch, duration: number): Part {
     start: (trackOffset(match) ?? 0) + from * rate,
     rate,
   }
+}
+
+/** The clip can begin before the track does; nothing can be heard of that part. */
+export function withinTrack(place: Place): Place {
+  const early = Math.max(0, -place.start / place.rate)
+  return { ...place, from: place.from + early, start: place.start + early * place.rate }
+}
+
+/** Every stretch over which a section's song runs at one speed. */
+export function placesOf(section: MixSection): Place[] {
+  if (section.parts?.length) {
+    return section.parts.map(({ query_start, query_end, ref_start, rate, fit }) =>
+      withinTrack({ from: query_start, to: query_end, start: ref_start, rate, fit })
+    )
+  }
+  const { from, seconds, start, rate } = sectionPart(section)
+  return [withinTrack({ from, to: from + seconds, start, rate, fit: section.fit })]
 }

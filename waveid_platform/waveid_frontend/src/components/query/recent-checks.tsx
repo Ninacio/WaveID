@@ -1,6 +1,9 @@
+import { useRef } from "react"
 import { Link } from "react-router-dom"
-import { ChevronRight } from "lucide-react"
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
+import { ChevronRight, X } from "lucide-react"
 
+import { clearChecks, removeCheck } from "@/lib/clear-checks"
 import type { QueryHistoryEntry } from "@/lib/query-history"
 import { count } from "@/lib/format"
 import { useSongNames, type NameSong } from "@/lib/songs"
@@ -83,7 +86,7 @@ function Row({ entry }: { entry: QueryHistoryEntry }) {
   // Only the verdict on the whole clip is known, which can mislead for one with several songs.
   if (!entry.clip) {
     return (
-      <div className="flex items-center gap-3 py-3">
+      <div className="flex min-w-0 flex-1 items-center gap-3 py-3">
         {inside}
         <span className="shrink-0 text-sm text-muted-foreground">Not saved</span>
       </div>
@@ -92,11 +95,14 @@ function Row({ entry }: { entry: QueryHistoryEntry }) {
   return (
     <Link
       to={`/query?check=${entry.id}`}
-      className="-mx-3 flex items-center gap-3 rounded-lg px-3 py-3 transition-colors hover:bg-secondary"
+      className="-ml-3 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-3 transition-colors hover:bg-secondary"
     >
       {inside}
       <span className="flex shrink-0 flex-col items-end gap-1">{badges}</span>
-      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <ChevronRight
+        className="hidden h-4 w-4 shrink-0 sm:block text-muted-foreground"
+        aria-hidden="true"
+      />
     </Link>
   )
 }
@@ -104,20 +110,28 @@ function Row({ entry }: { entry: QueryHistoryEntry }) {
 export function RecentChecks({
   history,
   limit,
-  onClear,
+  clearable,
+  onChange,
 }: {
   history: QueryHistoryEntry[]
   limit?: number
-  onClear?: () => void
+  /** Whether they can all be cleared at once here. */
+  clearable?: boolean
+  /** The saved list is different. */
+  onChange: () => void
 }) {
+  const reduced = useReducedMotion()
+  const heading = useRef<HTMLHeadingElement>(null)
   const shown = history.slice(0, limit)
   return (
     <section aria-label="Recent checks">
       <div className="flex min-h-8 items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold">Recent checks</h2>
-        {onClear && history.length > 0 && (
-          <Button variant="ghost" size="sm" onClick={onClear}>
-            Clear
+        <h2 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">
+          Recent checks
+        </h2>
+        {clearable && history.length > 0 && (
+          <Button variant="ghost" size="sm" onClick={() => clearChecks(onChange)}>
+            Clear all
           </Button>
         )}
       </div>
@@ -128,11 +142,36 @@ export function RecentChecks({
       ) : (
         <>
           <ul className="mt-2 divide-y divide-border">
-            {shown.map((entry) => (
-              <li key={entry.id}>
-                <Row entry={entry} />
-              </li>
-            ))}
+            <AnimatePresence initial={false}>
+              {shown.map((entry) => (
+                <motion.li
+                  key={entry.id}
+                  className="flex items-center gap-1"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0, overflow: "hidden" }}
+                  transition={{ duration: reduced ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  <Row entry={entry} />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="-mr-2 text-muted-foreground"
+                    aria-label={`Remove the check of ${entry.filename}`}
+                    onClick={(event) => {
+                      // The keyboard carries on from the check next to it.
+                      const row = event.currentTarget.closest("li")
+                      const next = row?.nextElementSibling ?? row?.previousElementSibling
+                      const focus = next?.querySelector("button") ?? heading.current
+                      focus?.focus({ preventScroll: true })
+                      removeCheck(entry.id, onChange)
+                    }}
+                  >
+                    <X />
+                  </Button>
+                </motion.li>
+              ))}
+            </AnimatePresence>
           </ul>
           {shown.some((entry) => !entry.clip) && (
             <p className="mt-3 text-sm text-muted-foreground">

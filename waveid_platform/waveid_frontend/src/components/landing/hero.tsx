@@ -184,17 +184,20 @@ export function Hero({ home }: { home: Ground }) {
     const { avatar: listener } = sand
     listener.bpm = show.bpm
     listener.follow = sounding ? beat : null
+    listener.mood = now ? "sure" : "listening"
     // Music is loud nearly all the time, so its beat decides when the sand jumps.
     sand.avatarLevel = sounding
       ? () => audioLevel() * (0.3 + 0.9 * listener.pulse())
       : listener.pulse
     sand.wake()
-  }, [sand, show.bpm, sounding, beat])
+  }, [sand, show.bpm, sounding, beat, now])
 
-  const cheer = now ? `${named.length} ${now.song.id}` : null
+  useEffect(() => sand.avatar.showOnCups(figure), [sand, figure])
+
+  const found = now ? `${named.length} ${now.song.id}` : null
   useEffect(() => {
-    if (cheer) sand.cheer()
-  }, [sand, cheer])
+    if (found) sand.react()
+  }, [sand, found])
 
   // No sound from something that has been scrolled away.
   useEffect(() => {
