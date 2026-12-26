@@ -18,6 +18,7 @@ import { clearPendingClip, pendingClip } from "@/lib/pending-clip"
 import { MIX_SECONDS } from "@/lib/mix-scan"
 import { keepMix, keepResult, loadHistory, type QueryHistoryEntry } from "@/lib/query-history"
 import { readCheck } from "@/lib/saved-checks"
+import { newId } from "@/lib/utils"
 import { FileDropzone } from "@/components/common/file-dropzone"
 import { PageHeader } from "@/components/common/page-header"
 import { WaveformPlayer } from "@/components/common/waveform-player"
@@ -74,7 +75,7 @@ export function QueryPage() {
   const { mutate } = catalogueMutation
   const check = useCallback(
     (clip: File, replace = false) => {
-      const id = crypto.randomUUID()
+      const id = newId()
       setParams({ check: id }, { replace })
       mutate(
         { id, clip },

@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { Loader2, CheckCircle2, XCircle, Clock, AlertTriangle, X } from "lucide-react"
 import { toast } from "sonner"
 
-import { cn } from "@/lib/utils"
+import { cn, newId } from "@/lib/utils"
 import { ingestTrack } from "@/lib/api"
 import { HOUSE_FIGURE } from "@/lib/chladni"
 import { count, formatBytes, trackName } from "@/lib/format"
@@ -62,7 +62,7 @@ export function BulkIngest() {
     const next: QueueItem[] = Array.from(files).map((file) => {
       const error = validate(file)
       return {
-        id: `${file.name}-${file.size}-${crypto.randomUUID()}`,
+        id: `${file.name}-${file.size}-${newId()}`,
         file,
         status: error ? "error" : "queued",
         message: error ?? undefined,
