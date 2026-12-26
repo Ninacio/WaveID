@@ -41,7 +41,7 @@ def _load(path: Path) -> np.ndarray:
 
 
 def _cut(song: np.ndarray, seconds: float, rng: np.random.Generator) -> tuple[np.ndarray, float]:
-    size = min(int(seconds * SAMPLE_RATE), len(song))
+    size = min(round(seconds * SAMPLE_RATE), len(song))  # int() can ask for nothing
     for _ in range(20):
         begin = int(rng.integers(0, len(song) - size + 1))
         piece = song[begin : begin + size]
