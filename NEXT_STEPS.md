@@ -145,8 +145,9 @@ audio with a 4-core machine, not on real recordings. Still to do:
   window, so it took about 4 minutes per minute of audio with one such track. That was
   before the scan began following tracks. One minute taken from an hour-long track now takes 4 s,
   against 92 s with following off; windows that are not in it still cost as much.
-- Adding one takes up to a minute and about 2 GB of memory, and the server answers nothing
-  else meanwhile.
+- Adding one takes up to a minute and about 2 GB of memory. The server keeps answering
+  meanwhile, and long uploads are prepared one at a time. Queries still run on the event
+  loop, so a slow one holds up other requests.
 - Spectral-peak pairs found in over 100 places are ignored, so long tracks may weaken the
   peaks' nominations for every track. Not measured.
 

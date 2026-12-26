@@ -1,5 +1,6 @@
 """Upload, query, delete and reset through the API, with generated audio."""
 
+import asyncio
 import io
 import wave
 
@@ -126,6 +127,25 @@ def test_au_files_can_be_added_and_queried():
 
     assert best["track_id"] == added.json()["track_id"]
     assert best["position"]["start"] == pytest.approx(5, abs=0.5)
+
+
+def test_upload_is_prepared_off_the_event_loop(monkeypatch):
+    """So that the server keeps answering while a long track is added."""
+    loops = []
+
+    def prepare(*args):
+        try:
+            loops.append(asyncio.get_running_loop())
+        except RuntimeError:
+            loops.append(None)
+        return real(*args)
+
+    real = main._prepare_reference
+    monkeypatch.setattr(main, "_prepare_reference", prepare)
+
+    _upload(_song(5), "off.wav")
+
+    assert loops == [None]
 
 
 def test_query_names_the_track_and_the_place():

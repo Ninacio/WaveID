@@ -193,10 +193,15 @@ def use(tracks: dict[str, np.ndarray]) -> None:
 
 
 def add_track(track_id: str, waveform: np.ndarray, sr: int) -> None:
+    add_fingerprint(track_id, fingerprint(waveform, sr))
+
+
+def add_fingerprint(track_id: str, pairs: np.ndarray) -> None:
+    """``add_track`` for a fingerprint that has already been made."""
     global _table
     _load_state()
     new = track_id not in _tracks
-    _tracks[track_id] = fingerprint(waveform, sr)
+    _tracks[track_id] = pairs
     # Sorting every pair again takes seconds on a large catalogue.
     _table = _extend_table(_table, track_id) if _table and new else None
     _save_state()

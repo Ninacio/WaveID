@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from pathlib import Path
 from uuid import uuid4
 
 import numpy as np
+from fastapi.concurrency import run_in_threadpool
 from fastapi import (
     Depends,
     FastAPI,
@@ -460,6 +462,30 @@ def _detect_duplicate(
     return best_track
 
 
+# One at a time: preparing an hour-long track takes about 2 GB of memory.
+_preparing = threading.Lock()
+
+
+def _prepare_reference(contents: bytes, filename: str) -> tuple:
+    """The slow part of adding a track, run off the event loop. It only reads its
+    arguments: the catalogue is changed by the caller, on the loop."""
+    with _preparing:
+        waveform, sr = load_audio_from_bytes(
+            contents,
+            filename=filename,
+            target_sr=SAMPLE_RATE,
+            mono=MONO,
+            normalize=NORMALIZE,
+            max_duration_seconds=MAX_REFERENCE_SECONDS,
+        )
+        duration = float(waveform.size / sr) if sr else 0.0
+        segments = segment_audio(waveform, sr, SEGMENT_SECONDS, HOP_SECONDS)
+        embeddings = [extract_embedding(segment.samples, sr) for segment in segments]
+        # Only the times are needed from here on, not every segment's audio.
+        times = [(segment.start_time, segment.end_time) for segment in segments]
+        return duration, sr, times, embeddings, landmarks.fingerprint(waveform, sr)
+
+
 @app.post("/ingest-track", response_model=IngestResponse)
 @limiter.limit(RATE_LIMIT_DEFAULT)
 async def ingest_track(
@@ -491,20 +517,11 @@ async def ingest_track(
     safe_filename = validate_upload(file.filename or "", contents, MAX_REFERENCE_UPLOAD_MB)
 
     try:
-        waveform, sr = load_audio_from_bytes(
-            contents,
-            filename=safe_filename,
-            target_sr=SAMPLE_RATE,
-            mono=MONO,
-            normalize=NORMALIZE,
-            max_duration_seconds=MAX_REFERENCE_SECONDS,
+        duration_seconds, sr, times, embeddings, peaks = await run_in_threadpool(
+            _prepare_reference, contents, safe_filename
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    duration_seconds = float(waveform.size / sr) if sr else 0.0
-    segments = segment_audio(waveform, sr, SEGMENT_SECONDS, HOP_SECONDS)
-    embeddings = [extract_embedding(segment.samples, sr) for segment in segments]
 
     # Duplicate check runs against the current index, before this track is added.
     duplicate_of = _detect_duplicate(embeddings)
@@ -522,14 +539,14 @@ async def ingest_track(
     embedding_ids = add_reference_embeddings(embeddings)
     segment_records = [
         {
-            "start_time": segment.start_time,
-            "end_time": segment.end_time,
+            "start_time": start,
+            "end_time": end,
             "embedding_id": embedding_id,
         }
-        for segment, embedding_id in zip(segments, embedding_ids)
+        for (start, end), embedding_id in zip(times, embedding_ids)
     ]
     add_segments(track_id, segment_records)
-    landmarks.add_track(track_id, waveform, sr)
+    landmarks.add_fingerprint(track_id, peaks)
 
     REFERENCE_DIR.mkdir(parents=True, exist_ok=True)
     ext = Path(safe_filename).suffix.lower()
@@ -543,7 +560,7 @@ async def ingest_track(
     return IngestResponse(
         message=message,
         track_id=track_id,
-        num_segments=len(segments),
+        num_segments=len(times),
         duration_seconds=duration_seconds,
         duplicate_of=duplicate_of,
     )
