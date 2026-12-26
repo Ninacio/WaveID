@@ -7,6 +7,7 @@ import { isTravelling } from "@/lib/open-song"
 import { cn } from "@/lib/utils"
 import { Logo } from "@/components/brand/logo"
 import { HealthPill } from "@/components/layout/health-pill"
+import { MutedNote } from "@/components/layout/muted-note"
 import { ThemeToggle } from "@/components/theme/theme-toggle"
 
 const NAV = [
@@ -76,6 +77,7 @@ export function AppShell() {
           </nav>
           <div className="ml-auto flex items-center gap-2 md:ml-0">
             <HealthPill />
+            <MutedNote />
             <ThemeToggle />
           </div>
         </div>

@@ -184,6 +184,30 @@
     border: 0;
     background: none;
   }
+  /* The bars and the cap are what shows; the thumb is as tall as the cap. */
+  .fader-range {
+    appearance: none;
+    background: none;
+    writing-mode: vertical-lr;
+    direction: rtl;
+    touch-action: none;
+  }
+  .fader-range::-webkit-slider-runnable-track {
+    width: 100%;
+    height: 100%;
+  }
+  .fader-range::-webkit-slider-thumb {
+    appearance: none;
+    width: 100%;
+    height: 1.5rem;
+    background: none;
+  }
+  .fader-range::-moz-range-thumb {
+    width: 100%;
+    height: 1.5rem;
+    border: 0;
+    background: none;
+  }
   .no-scrollbar {
     scrollbar-width: none;
   }

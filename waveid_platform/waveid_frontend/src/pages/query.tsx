@@ -13,17 +13,12 @@ import {
   type MixResponse,
   type QueryResponse,
 } from "@/lib/api"
+import { clearChecks } from "@/lib/clear-checks"
 import { keepSound, wantsSound } from "@/lib/listen-along"
 import { clearPendingClip, pendingClip } from "@/lib/pending-clip"
 import { MIX_SECONDS } from "@/lib/mix-scan"
-import {
-  keepMix,
-  keepResult,
-  loadHistory,
-  storeHistory,
-  type QueryHistoryEntry,
-} from "@/lib/query-history"
-import { readCheck, tidy } from "@/lib/saved-checks"
+import { keepMix, keepResult, loadHistory, type QueryHistoryEntry } from "@/lib/query-history"
+import { readCheck } from "@/lib/saved-checks"
 import { FileDropzone } from "@/components/common/file-dropzone"
 import { PageHeader } from "@/components/common/page-header"
 import { WaveformPlayer } from "@/components/common/waveform-player"
@@ -265,24 +260,7 @@ export function QueryPage() {
           <RecentChecks
             history={history}
             limit={7}
-            onClear={() => {
-              const before = loadHistory()
-              storeHistory([])
-              setHistory([])
-              // Their results go once it can no longer be undone.
-              const wipe = () => void tidy(loadHistory()).catch(() => undefined)
-              toast("Recent checks cleared.", {
-                action: {
-                  label: "Undo",
-                  onClick: () => {
-                    storeHistory([...loadHistory(), ...before])
-                    setHistory(loadHistory())
-                  },
-                },
-                onAutoClose: wipe,
-                onDismiss: wipe,
-              })
-            }}
+            onClear={() => clearChecks(() => setHistory(loadHistory()))}
           />
         </div>
       ) : (

@@ -1,122 +1,114 @@
-import { useState } from "react"
-import { useMutation } from "@tanstack/react-query"
-import { Eye, EyeOff, Loader2 } from "lucide-react"
-import { toast } from "sonner"
+import { useRef, useState } from "react"
 
-import { getApiKey, setApiKey, verifyApiKey } from "@/lib/api"
+import { audioLevel } from "@/lib/audio"
+import { DESK } from "@/lib/desk-figures"
+import { volume } from "@/lib/preferences"
 import { PageHeader } from "@/components/common/page-header"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { cn } from "@/lib/utils"
+import { Plate, type PlateHandle } from "@/components/lab/plate"
+import {
+  ChecksStrip,
+  KeyStrip,
+  LightStrip,
+  SandStrip,
+  SoundStrip,
+} from "@/components/settings/strips"
 
-const LIMITS = [
-  { name: "File size", value: "150 MB" },
-  { name: "Length", value: "60 minutes" },
-  { name: "Formats", value: "WAV, MP3, AU" },
-  { name: "Compared in", value: "2-second windows" },
-]
+/** Seconds that a silent beat plays on after the sand's fader was moved, and between beats. */
+const BEATS_FOR = 3
+const BEAT = 0.55
+
+/** What shakes the plate: the app's own sound as loud as it is heard, or a silent beat. */
+function shaker() {
+  let from = -Infinity
+  let moved = -Infinity
+  return {
+    beat() {
+      const now = performance.now() / 1000
+      // A long drag keeps one beat going instead of starting it again and again.
+      if (now - moved > BEATS_FOR) from = now
+      moved = now
+    },
+    level: () => {
+      const now = performance.now() / 1000
+      const left = 1 - (now - moved) / BEATS_FOR
+      const hit = left > 0 ? Math.exp((((now - from) % BEAT) / BEAT) * -4) * Math.sqrt(left) : 0
+      return Math.max(0.8 * hit, (audioLevel() * volume.get()) / 100)
+    },
+  }
+}
 
 export function SettingsPage() {
-  const [key, setKey] = useState(getApiKey())
-  const [reveal, setReveal] = useState(false)
-  // Counts failed tests, so the field shakes again on each one.
-  const [wrong, setWrong] = useState(0)
+  const [touched, setTouched] = useState<keyof typeof DESK>("rest")
+  // Like a weak match: sand that won't settle.
+  const [refused, setRefused] = useState(false)
+  const [shake] = useState(shaker)
+  const plate = useRef<PlateHandle>(null)
 
-  const verify = useMutation({
-    mutationFn: (k: string) => verifyApiKey(k),
-    onSuccess: (res) => {
-      if (res.authenticated) toast.success("This key works.")
-      else {
-        setWrong((count) => count + 1)
-        toast.error("The server doesn't accept this key.")
-      }
-    },
-    onError: (err: Error) => toast.error(err.message),
-  })
-
-  const save = () => {
-    setApiKey(key.trim())
-    toast.success("Key saved.")
+  const touch = (control: keyof typeof DESK) => () => {
+    setTouched(control)
+    setRefused(false)
   }
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       <PageHeader title="Settings" />
 
-      <section className="grid gap-x-12 gap-y-5 md:grid-cols-[18rem_minmax(0,1fr)]">
-        <div className="space-y-2">
-          <h2 className="text-xl font-semibold">API key</h2>
-          <p className="text-muted-foreground">
-            Needed to add, edit or delete songs if your server asks for one. Saved in this browser
-            only.
-          </p>
-        </div>
-        <form
-          className="max-w-xl space-y-4 rounded-xl bg-card p-5 sm:p-7"
-          onSubmit={(event) => {
-            event.preventDefault()
-            save()
-          }}
-        >
-          <Label htmlFor="api-key">Key</Label>
-          <div key={wrong} className={cn("relative", wrong > 0 && "shake")}>
-            <Input
-              id="api-key"
-              type={reveal ? "text" : "password"}
-              autoComplete="off"
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-              placeholder="Enter your WaveID API key"
-              className="pr-11"
+      <div className="overflow-hidden rounded-xl bg-border">
+        <Plate
+          handle={plate}
+          figure={DESK[touched]}
+          grains={12000}
+          agitation={refused ? 0.85 : 0}
+          level={shake.level}
+          playing
+          className="h-40 sm:h-52"
+        />
+        {/* The gaps show the colour behind them as lines between the strips. */}
+        <div className="grid grid-cols-2 gap-px pt-px md:grid-cols-6 lg:grid-cols-[1fr_1fr_1fr_1fr_1.35fr]">
+          <div className="grid md:col-span-2 lg:col-span-1">
+            <SoundStrip onTouch={touch("sound")} onNote={() => plate.current?.wake()} />
+          </div>
+          <div className="grid md:col-span-2 lg:col-span-1">
+            <SandStrip
+              onTouch={touch("sand")}
+              onMove={() => {
+                shake.beat()
+                plate.current?.wake()
+              }}
             />
-            <button
-              type="button"
-              onClick={() => setReveal((r) => !r)}
-              className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-full p-1.5 text-muted-foreground hover:text-foreground"
-              aria-label={reveal ? "Hide key" : "Show key"}
-            >
-              {reveal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-            </button>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit">Save key</Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => verify.mutate(key.trim())}
-              disabled={!key.trim() || verify.isPending}
-            >
-              {verify.isPending && <Loader2 className="animate-spin" />}
-              Test key
-            </Button>
+          <div className="grid md:col-span-2 lg:col-span-1">
+            <LightStrip onTouch={touch("light")} />
           </div>
-        </form>
-      </section>
-
-      <section className="grid gap-x-12 gap-y-5 md:grid-cols-[18rem_minmax(0,1fr)]">
-        <div className="space-y-2">
-          <h2 className="text-xl font-semibold">Upload limits</h2>
-          <p className="text-muted-foreground">The server checks every upload against these.</p>
+          <div className="grid md:col-span-3 lg:col-span-1">
+            <ChecksStrip onTouch={touch("checks")} onClear={() => plate.current?.scatter()} />
+          </div>
+          <div className="col-span-2 grid md:col-span-3 lg:col-span-1">
+            <KeyStrip
+              onTouch={touch("key")}
+              onAnswer={(accepted) => {
+                setRefused(!accepted)
+                if (accepted) setTouched("rest")
+                plate.current?.scatter()
+              }}
+            />
+          </div>
         </div>
-        <dl className="grid max-w-xl grid-cols-2 gap-x-6 gap-y-5">
-          {LIMITS.map(({ name, value }) => (
-            <div key={name}>
-              <dt className="text-muted-foreground">{name}</dt>
-              <dd className="text-lg font-semibold">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
+      </div>
 
-      <section className="grid gap-x-12 gap-y-5 md:grid-cols-[18rem_minmax(0,1fr)]">
-        <h2 className="text-xl font-semibold">For developers</h2>
-        <Button variant="secondary" className="w-fit" asChild>
-          <a href="/docs" target="_blank" rel="noreferrer">
-            Open the API docs
-          </a>
-        </Button>
-      </section>
+      <p className="text-sm text-muted-foreground">
+        Uploads can be WAV, MP3 or AU files of up to 150 MB and 60 minutes. For developers, there
+        are{" "}
+        <a
+          href="/docs"
+          target="_blank"
+          rel="noreferrer"
+          className="font-medium text-foreground underline underline-offset-4 hover:no-underline"
+        >
+          API docs
+        </a>
+        .
+      </p>
     </div>
   )
 }

@@ -53,10 +53,11 @@ src/
     brand/      WaveID logo + wave mark
     catalogue/  Adding and editing songs
     common/     Reusable pieces (dropzone, page header, empty state, ...)
-    lab/        Sand plates, record crate, wave sliders
+    lab/        Sand plates, record crate, sliders and faders
     landing/    Home page sections
     layout/     App shell (top bar, phone tab bar, health pill)
     query/      Verdict, side-by-side player, songs in a mix, match slip
+    settings/   Strips of the mixing desk
     ui/         shadcn primitives
   lib/          API client (api.ts), sand engines and listener, tempo, audio, home page matcher
   pages/        Landing, Dashboard, Query, Catalogue, Track detail, Settings

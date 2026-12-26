@@ -1,4 +1,5 @@
 import { buildField, type Field, type Figure } from "@/lib/chladni"
+import { sandStrength } from "@/lib/preferences"
 
 /** Seconds a plate keeps moving once nothing disturbs it. */
 const REST_AFTER = 4
@@ -157,9 +158,10 @@ export class Sand {
     const { columns, rows, stepX, stepY, value } = field
     const aspect = this.canvas.width / this.canvas.height
     const level = this.level?.() ?? 0
-    const pull = 0.075 * (1 - this.agitation) * time
-    const shimmer = 0.0048 * Math.sqrt(time)
-    const shake = (this.agitation ** 2 * 0.055 + level * 0.05) * Math.sqrt(time)
+    const strength = sandStrength()
+    const pull = 0.075 * (1 - this.agitation * Math.min(1, strength)) * time
+    const shimmer = 0.0048 * (0.4 + 0.6 * strength) * Math.sqrt(time)
+    const shake = (this.agitation ** 2 * 0.055 + level * 0.05) * strength * Math.sqrt(time)
     const wide = Math.max(1, aspect)
     const tall = Math.max(1, 1 / aspect)
     const finger = this.pointer

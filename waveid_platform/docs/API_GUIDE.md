@@ -65,7 +65,7 @@ You always run **two programs** in development:
 **Start the backend (PowerShell):**
 
 ```powershell
-cd C:\Users\ninac\Documents\GitHub\WaveID\waveid_platform
+cd path\to\WaveID\waveid_platform
 .\.venv\Scripts\Activate.ps1
 uvicorn waveid_backend.main:app --reload --port 8000
 ```
@@ -73,7 +73,7 @@ uvicorn waveid_backend.main:app --reload --port 8000
 **Start the frontend:**
 
 ```powershell
-cd C:\Users\ninac\Documents\GitHub\WaveID\waveid_platform\waveid_frontend
+cd path\to\WaveID\waveid_platform\waveid_frontend
 npm run dev
 ```
 
@@ -117,7 +117,7 @@ All routes are defined in `waveid_backend/main.py`.
 
 | Method | Endpoint | Purpose | Auth required* |
 |--------|----------|---------|----------------|
-| `GET` | `/health` | Health check → `{ "status": "ok" }` | No |
+| `GET` | `/health` | Health check → `{ "status": "ok", "key_needed": false }` | No |
 | `GET` | `/docs` | Swagger UI (auto-generated) | No |
 | `POST` | `/auth/verify` | Validate an API key | No (but server must have key configured) |
 | `POST` | `/ingest-track` | Upload and index a reference track | Only if `WAVEID_REQUIRE_API_KEY=true` |

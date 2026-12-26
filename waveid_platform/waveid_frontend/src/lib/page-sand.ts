@@ -1,6 +1,7 @@
 import { Backdrop, Cover, type Clearing } from "@/lib/backdrop"
 import type { Figure, Ground } from "@/lib/chladni"
 import { FOOT, Listener, plateSide, UNIT } from "@/lib/listener"
+import { sandStrength } from "@/lib/preferences"
 
 /** One layer of sand for a whole page. It stays in the window while the page scrolls over it,
  * and the same grains form the avatar, then whatever each section wants to show. */
@@ -538,6 +539,7 @@ export class PageSand {
     const avatar = !first.draw ? first : !second.draw ? second : null
     this.sweep(entry.draw ? null : avatar)
     const level = still ? 0 : (this.level?.() ?? 0)
+    const jump = level * 5 * sandStrength()
     const ease = still ? 1 : 1 - Math.exp(-0.1 * time)
     this.loose.agitation = entry.agitation
     this.loose.level = still ? null : entry.draw ? () => level * 0.35 : this.avatarLevel
@@ -625,8 +627,8 @@ export class PageSand {
           toY += (chance[i] - 0.5 + 0.1 * Math.cos(this.clock * (1 + turn[i]) + i)) * far
         }
         if (level) {
-          toX += (Math.random() - 0.5) * level * 5
-          toY += (Math.random() - 0.5) * level * 5
+          toX += (Math.random() - 0.5) * jump
+          toY += (Math.random() - 0.5) * jump
         }
       } else {
         toX = box.left + person!.x[i] * box.width

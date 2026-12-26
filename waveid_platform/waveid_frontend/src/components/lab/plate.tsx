@@ -1,9 +1,16 @@
-import { useEffect, useRef } from "react"
-import { useReducedMotion } from "framer-motion"
+import { useEffect, useImperativeHandle, useRef, type Ref } from "react"
 
 import { BRASS, type Figure, type Ground } from "@/lib/chladni"
+import { useStillSand } from "@/lib/preferences"
 import { Sand } from "@/lib/sand"
 import { cn } from "@/lib/utils"
+
+export interface PlateHandle {
+  /** Throws the sand into the air. */
+  scatter: () => void
+  /** Call it when `level` starts to say something after a quiet spell. */
+  wake: () => void
+}
 
 /** A live Chladni plate. Drag across it to disturb the sand. */
 export function Plate({
@@ -15,6 +22,7 @@ export function Plate({
   playing = false,
   touch = true,
   settled = false,
+  handle,
   className,
   children,
 }: {
@@ -30,17 +38,18 @@ export function Plate({
   touch?: boolean
   /** The sand lies on its figure from the start, instead of running there. */
   settled?: boolean
+  handle?: Ref<PlateHandle>
   className?: string
   children?: React.ReactNode
 }) {
-  const reduced = useReducedMotion() ?? false
+  const still = useStillSand()
   const canvas = useRef<HTMLCanvasElement>(null)
   const sand = useRef<Sand | null>(null)
 
   useEffect(() => {
     const element = canvas.current
     if (!element) return
-    const plate = new Sand(element, grains, reduced)
+    const plate = new Sand(element, grains, still)
     sand.current = plate
     let lies = !settled
     const resize = new ResizeObserver(([entry]) => {
@@ -59,22 +68,28 @@ export function Plate({
       plate.stop()
       sand.current = null
     }
-  }, [grains, reduced, settled])
+  }, [grains, still, settled])
+
+  useImperativeHandle(
+    handle,
+    () => ({ scatter: () => sand.current?.scatter(), wake: () => sand.current?.wake() }),
+    []
+  )
 
   // Keyed by content: callers often build the figure while rendering.
   const shape = JSON.stringify(figure)
   useEffect(() => {
     sand.current?.setFigure(JSON.parse(shape) as Figure)
-  }, [shape, grains, reduced, settled])
+  }, [shape, grains, still, settled])
 
   useEffect(() => {
     const plate = sand.current
     if (!plate) return
     plate.color = ground.sand
     plate.agitation = agitation
-    plate.level = playing && !reduced && level ? level : null
+    plate.level = playing && !still && level ? level : null
     plate.wake()
-  }, [ground.sand, agitation, playing, level, grains, reduced, settled])
+  }, [ground.sand, agitation, playing, level, grains, still, settled])
 
   const push = (event: React.PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect()

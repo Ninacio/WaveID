@@ -14,7 +14,7 @@ const RESULTS = "results"
 const MIXES = "mixes"
 const CLIPS = "clips"
 /** Clips are kept, newest first, until they take up this much. */
-const ROOM = 1024 ** 3
+export const ROOM = 1024 ** 3
 
 interface Clip {
   file: File
@@ -94,6 +94,20 @@ export async function tidy(checks: { id: string; clip?: string }[]) {
     for (const id of mixes) if (!ids.has(id as string)) store(MIXES).delete(id)
     for (const { key } of old) store(CLIPS).delete(key)
   })
+}
+
+/** How much the clips of these checks take up, in bytes. */
+export async function clipBytes(checks: { clip?: string }[]): Promise<number> {
+  const wanted = new Set(checks.map((c) => c.clip))
+  const work = (await open()).transaction(CLIPS)
+  const [keys, clips] = await Promise.all([
+    answer(work.objectStore(CLIPS).getAllKeys()),
+    answer(work.objectStore(CLIPS).getAll() as IDBRequest<Clip[]>),
+  ])
+  return clips.reduce(
+    (sum, { file }, i) => sum + (wanted.has(keys[i] as string) ? file.size : 0),
+    0
+  )
 }
 
 export async function readCheck(id: string, clip?: string): Promise<SavedCheck | null> {

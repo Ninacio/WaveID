@@ -330,3 +330,9 @@ def test_reset_removes_everything():
     assert _stored_peaks() == set()
     assert landmarks._tracks == {}
     assert landmarks.scores(_song(1)[: 8 * RATE], RATE) == {}
+
+
+def test_health_says_whether_a_key_is_needed(monkeypatch):
+    assert client.get("/health").json() == {"status": "ok", "key_needed": False}
+    monkeypatch.setattr(main, "API_KEY_CONFIGURED", True)
+    assert client.get("/health").json()["key_needed"] is True

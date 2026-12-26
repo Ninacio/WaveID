@@ -395,9 +395,9 @@ _AUDIO_MEDIA_TYPES = {
 
 @app.get("/health")
 @limiter.limit(RATE_LIMIT_DEFAULT)
-async def health(request: Request) -> dict[str, str]:
-    """Simple health check endpoint."""
-    return {"status": "ok"}
+async def health(request: Request) -> dict[str, str | bool]:
+    """Whether the server runs, and whether changing the catalogue takes a key."""
+    return {"status": "ok", "key_needed": API_KEY_CONFIGURED}
 
 
 @app.post("/auth/verify", response_model=AuthVerifyResponse)

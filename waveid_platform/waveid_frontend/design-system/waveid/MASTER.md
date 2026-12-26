@@ -70,7 +70,8 @@ colour that reads on it; use them as pairs.
 - A sure or likely match has the song's name as its headline. A weak one doesn't: it would
   read as an answer. Never show the embedding similarity as a percentage, because songs that
   differ score over 90%.
-- Reduced motion shows the finished state: sand already settled, sleeves already out.
+- Reduced motion shows the finished state: sand already settled, sleeves already out. Sand asks
+  `useStillSand`, which also covers the fader in Settings at "Still".
 
 ## Pieces
 
@@ -90,6 +91,9 @@ colour that reads on it; use them as pairs.
 | Record crate | `components/lab/crate.tsx`, `lib/open-song.ts` |
 | Headline cut into sound lines | `components/lab/sound-lines.tsx`, `lib/line-sound.ts` |
 | Slider drawn as sound | `components/lab/wave-slider.tsx` |
+| Upright fader and level meter | `components/lab/fader.tsx` |
+| Mixing desk in Settings | `pages/settings.tsx`, `components/settings/strips.tsx` |
+| Volume and sand movement | `lib/preferences.ts` |
 | Sliding choice | `components/lab/segmented.tsx` |
 | Sand behind the home page | `components/landing/sand-page.tsx` (engine in `lib/page-sand.ts`, shapes in `lib/sand-shapes.ts`) |
 
@@ -105,6 +109,21 @@ The record in front opens into its song's page: sleeve, vinyl and name move ther
 view transition between elements marked `data-travels` (`lib/open-song.ts`). They have to be laid
 out in the first render, because frames and observers wait while the page changes. The crate
 remembers which record was in front. With reduced motion, records change and pages open at once.
+
+## The desk in Settings
+
+Settings is a mixing desk under a plate. Each control has a strip, and picking one up gives the
+sand that control's figure (`lib/desk-figures.ts`). The sand then answers: it jumps as loud as the
+volume's note, beats as hard as the sand fader says, scatters when checks are cleared or a key is
+tried, settles into the logo's figure for a right key and never settles for a wrong one. Only put
+things there that change the app.
+
+- Everything the app plays goes through `audioOutput`, so one volume covers it. The level is read
+  before the volume: sand and headlines move as much to a quiet app. While the app is muted, a
+  small speaker in the top bar says so and leads here.
+- `sandStrength` scales every jump of the sand and the avatar's nod. It is 1 in the middle, as
+  designed. At 0 the sand is drawn where it ends up, as with reduced motion.
+- The theme follows the computer until someone picks light or dark.
 
 ## Headlines cut into sound lines
 

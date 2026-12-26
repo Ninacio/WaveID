@@ -1,3 +1,4 @@
+import { sandStrength } from "@/lib/preferences"
 import { Sand } from "@/lib/sand"
 
 /** A head and shoulders in headphones, made of sand. It nods to a beat, looks at the
@@ -312,15 +313,16 @@ export class Listener extends Sand {
 
     // Down quickly on the beat, then slowly up.
     const within = still ? 1 : this.beat % 1
-    const nod =
-      (within < DOWN ? within / DOWN : (1 - (within - DOWN) / (1 - DOWN)) ** 2) * this.keen
-    this.hit = nod
+    this.hit = (within < DOWN ? within / DOWN : (1 - (within - DOWN) / (1 - DOWN)) ** 2) * this.keen
+    // Much further, and the chin would go through the chest.
+    const strength = Math.min(1.5, sandStrength())
+    const nod = this.hit * strength
     const { glad } = this
     const up = Math.min(1, glad / 0.16) * Math.max(0, Math.min(1, (1.7 - glad) / 0.8))
     const calm = 1 - 0.75 * up
     const tilt = still
       ? 0
-      : 0.13 * Math.sin(this.beat * Math.PI) * (0.4 * roam + 0.6 * this.keen) * calm
+      : 0.13 * Math.sin(this.beat * Math.PI) * (0.4 * roam + 0.6 * this.keen) * calm * strength
     const pitch = this.pitch - 0.05 * this.keen + 0.42 * nod * calm - 0.4 * up
     const drop = -0.095 * nod * calm + 0.075 * up
 
@@ -381,7 +383,10 @@ export class Listener extends Sand {
       const wave =
         still || kind === PHONES
           ? 0
-          : Math.exp(-(((fromEar[i] - ring * 1.15) / 0.05) ** 2)) * (1 - ring) * this.keen +
+          : Math.exp(-(((fromEar[i] - ring * 1.15) / 0.05) ** 2)) *
+              (1 - ring) *
+              this.keen *
+              strength +
             (glad < 1 ? Math.exp(-(((fromEar[i] - glad * 1.5) / 0.09) ** 2)) * (1 - glad) : 0)
       const px = place[j] + facing[j] * wave * 0.03
       const py = place[j + 1] + facing[j + 1] * wave * 0.03 - PIVOT

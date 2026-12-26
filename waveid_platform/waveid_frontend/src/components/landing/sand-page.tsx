@@ -7,12 +7,12 @@ import {
   type ReactNode,
   type RefObject,
 } from "react"
-import { useReducedMotion } from "framer-motion"
 
 import { audioLevel } from "@/lib/audio"
 import type { Ground } from "@/lib/chladni"
 import { onPlate } from "@/lib/on-plate"
 import { PageSand, type Station } from "@/lib/page-sand"
+import { useStillSand } from "@/lib/preferences"
 
 /** How long the avatar keeps looking at a pointer that has stopped. */
 const LOOK_MS = 2500
@@ -63,9 +63,9 @@ export function useStation({ place, when = place, ...settings }: Settings) {
 /** One layer of sand, and one colour, behind everything on a page. Whatever is marked
  * `data-clear` is kept free of loose sand. */
 export function SandPage({ ground, children }: { ground: Ground; children: ReactNode }) {
-  const reduced = useReducedMotion() ?? false
+  const still = useStillSand()
   return (
-    <Layer key={String(reduced)} still={reduced} first={ground}>
+    <Layer key={String(still)} still={still} first={ground}>
       {children}
     </Layer>
   )

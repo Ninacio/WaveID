@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { useReducedMotion } from "framer-motion"
 import { Copy, Globe } from "lucide-react"
 import { Link } from "react-router-dom"
 
@@ -12,6 +11,7 @@ import { count } from "@/lib/format"
 import { useMixScan } from "@/lib/mix-scan"
 import { onPlate } from "@/lib/on-plate"
 import { matchPart, sectionPart } from "@/lib/parts"
+import { useStillSand } from "@/lib/preferences"
 import { useClipTempo } from "@/lib/use-clip-tempo"
 import { useFinds } from "@/lib/use-finds"
 import { useListenAlong, useListening } from "@/lib/use-listen-along"
@@ -87,7 +87,7 @@ export function VerdictView({
   onCopy: (text: string) => void
   onSearchGlobal: () => void
 }) {
-  const reduced = useReducedMotion()
+  const still = useStillSand()
   const hero = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
@@ -133,7 +133,7 @@ export function VerdictView({
     },
     []
   )
-  const flies = fresh && !reduced
+  const flies = fresh && !still
   const usualBpm = useClipTempo(file, scanned?.heard, duration)
 
   const player = useListenAlong(file, !saved)
@@ -165,10 +165,10 @@ export function VerdictView({
   const trying = listening && !find
   const [turn, setTurn] = useState(0)
   useEffect(() => {
-    if (!trying || reduced) return
+    if (!trying || still) return
     const timer = window.setInterval(() => setTurn((now) => now + 1), TRY_MS)
     return () => window.clearInterval(timer)
-  }, [trying, reduced])
+  }, [trying, still])
   const candidate = catalogue?.length ? catalogue[turn % catalogue.length].track_id : file.name
 
   // A sure answer keeps its song's colour; the page is plain for anything less.
@@ -304,7 +304,7 @@ export function VerdictView({
                   song={nameSong(named.track_id, named.filename)}
                   word={FIND[label]}
                   spinning={!!playing || !!source}
-                  strikes={flies}
+                  strikes={fresh}
                   heading={heading}
                   onSleeve={flies ? toSleeve : undefined}
                 >
@@ -398,7 +398,7 @@ export function VerdictView({
                   song={nameSong(find.track_id, find.filename)}
                   word={FIND[find.confidence_label]}
                   spinning={!!source}
-                  strikes={flies}
+                  strikes={fresh}
                   onSleeve={flies ? toSleeve : undefined}
                 />
               </div>

@@ -1,3 +1,5 @@
+import { volume } from "@/lib/preferences"
+
 /** One audio context and one output for the whole app, so the plates can move to
  * whatever is playing. */
 
@@ -18,7 +20,13 @@ export function audioOutput(): AudioNode {
     analyser.fftSize = 1024
     analyser.smoothingTimeConstant = 0
     samples = new Float32Array(analyser.fftSize)
-    analyser.connect(audioContext().destination)
+    // The volume comes last, so that sand and headlines move as much to a quiet app.
+    const fader = audioContext().createGain()
+    // The ear hears loudness in steps of times, not of plus.
+    const loud = () => (volume.get() / 100) ** 2
+    fader.gain.value = loud()
+    volume.subscribe(() => fader.gain.setTargetAtTime(loud(), audioContext().currentTime, 0.02))
+    analyser.connect(fader).connect(audioContext().destination)
   }
   return analyser
 }

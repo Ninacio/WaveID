@@ -186,9 +186,15 @@ export interface IdentifyStatus {
   fpcalc_available: boolean
 }
 
+export interface Health {
+  status: string
+  /** Whether editing and deleting songs takes a key. */
+  key_needed: boolean
+}
+
 // ── Endpoints ───────────────────────────────────────────────────────────────
 
-export async function getHealth(): Promise<{ status: string }> {
+export async function getHealth(): Promise<Health> {
   return handle(await fetch(`${API_BASE}/health`))
 }
 
@@ -326,14 +332,15 @@ export async function resetCatalogue(): Promise<{ message: string }> {
   )
 }
 
-export async function verifyApiKey(
-  apiKey: string
-): Promise<{ authenticated: boolean; message: string }> {
-  return handle(
-    await fetch(`${API_BASE}/auth/verify`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ api_key: apiKey }),
-    })
-  )
+/** Whether the server accepts a key. Throws if it didn't say. */
+export async function verifyApiKey(apiKey: string): Promise<boolean> {
+  const response = await fetch(`${API_BASE}/auth/verify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ api_key: apiKey }),
+  })
+  if (response.status === 401) return false
+  if (response.status === 429) throw new Error("Too many tries. Wait 15 minutes, then try again.")
+  await handle(response)
+  return true
 }

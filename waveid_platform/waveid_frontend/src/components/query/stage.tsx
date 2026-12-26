@@ -8,12 +8,12 @@ import {
   type RefObject,
 } from "react"
 import { createPortal } from "react-dom"
-import { useReducedMotion } from "framer-motion"
 
 import { Backdrop, type Clearing } from "@/lib/backdrop"
 import type { Figure, Ground } from "@/lib/chladni"
 import type { SandSource } from "@/lib/flying-sand"
 import { FOOT, Listener, plateSide, SPREAD, UNIT } from "@/lib/listener"
+import { useStillSand } from "@/lib/preferences"
 import { useTheme } from "@/components/theme/theme-provider"
 import { cn } from "@/lib/utils"
 
@@ -77,7 +77,7 @@ export function Stage({
   /** Shown at the avatar's chest. */
   children?: ReactNode
 }) {
-  const reduced = useReducedMotion() ?? false
+  const still = useStillSand()
   const { theme } = useTheme()
   const face = useRef<HTMLCanvasElement>(null)
   const floor = useRef<HTMLCanvasElement>(null)
@@ -95,10 +95,10 @@ export function Stage({
     // A larger avatar needs more sand to look as solid.
     const size = plateSide(face.current.clientWidth, face.current.clientHeight)
     const dense = Math.min(38000, Math.max(20000, 20000 * (size / 448) ** 1.6))
-    const listener = new Listener(face.current, Math.round(dense), reduced)
+    const listener = new Listener(face.current, Math.round(dense), still)
     const area = window.innerWidth * window.innerHeight
     const grains = Math.round(Math.min(30000, Math.max(9000, area / 34)))
-    const backdrop = new Backdrop(floor.current, grains, reduced)
+    const backdrop = new Backdrop(floor.current, grains, still)
     avatar.current = listener
     sand.current = backdrop
     const resize = new ResizeObserver((entries) => {
@@ -125,7 +125,7 @@ export function Stage({
       avatar.current = null
       sand.current = null
     }
-  }, [reduced])
+  }, [still])
 
   // Set once: songs ask for sand while this is being drawn again.
   useImperativeHandle(
@@ -181,7 +181,7 @@ export function Stage({
       resize.disconnect()
       change.disconnect()
     }
-  }, [hero, reduced])
+  }, [hero, still])
 
   useEffect(() => {
     const ink = ground ? { avatar: ground.sand, sand: ground.sand } : INK[theme]
@@ -198,16 +198,16 @@ export function Stage({
       const pulse = avatar.current?.pulse ?? null
       // Music is loud nearly all the time, so its beat decides when the sand jumps.
       const both = level && pulse && follow ? () => level() * (0.3 + 0.9 * pulse()) : level
-      sand.current.level = reduced ? null : (both ?? pulse)
+      sand.current.level = still ? null : (both ?? pulse)
       sand.current.wake()
     }
-  }, [ground, theme, bpm, resting, agitation, level, follow, reduced])
+  }, [ground, theme, bpm, resting, agitation, level, follow, still])
 
   // Keyed by content: callers often build the figure while rendering.
   const shape = JSON.stringify(figure)
   useEffect(() => {
     sand.current?.setFigure(JSON.parse(shape) as Figure)
-  }, [shape, reduced])
+  }, [shape, still])
 
   useEffect(() => {
     if (!cheer || !face.current || !floor.current) return
@@ -218,7 +218,7 @@ export function Stage({
   }, [cheer])
 
   useEffect(() => {
-    if (reduced) return
+    if (still) return
     let timer = 0
     const leave = () => {
       window.clearTimeout(timer)
@@ -250,7 +250,7 @@ export function Stage({
       window.removeEventListener("pointermove", move)
       document.documentElement.removeEventListener("pointerleave", leave)
     }
-  }, [reduced])
+  }, [still])
 
   // Colour covers the window, or stops with the band; sand is never taller than either.
   const reach = band ? { height: box.bottom } : undefined

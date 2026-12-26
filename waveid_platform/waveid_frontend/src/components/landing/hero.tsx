@@ -22,6 +22,7 @@ import { Logo } from "@/components/brand/logo"
 import { Print } from "@/components/lab/print"
 import { SoundLines } from "@/components/lab/sound-lines"
 import { usePageSand, useStation } from "@/components/landing/sand-page"
+import { MutedNote } from "@/components/layout/muted-note"
 import { ThemeToggle } from "@/components/theme/theme-toggle"
 import { Button } from "@/components/ui/button"
 
@@ -231,6 +232,7 @@ export function Hero({ home }: { home: Ground }) {
               API docs
             </a>
           </nav>
+          <MutedNote className="hover:bg-secondary" />
           <ThemeToggle className="hover:bg-secondary" />
           <Button asChild>
             <Link to="/dashboard">Open app</Link>

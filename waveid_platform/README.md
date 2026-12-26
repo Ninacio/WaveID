@@ -152,8 +152,10 @@ curl "http://localhost:8000/health"
 **Response:**
 
 ```json
-{"status": "ok"}
+{"status": "ok", "key_needed": false}
 ```
+
+`key_needed` is true if editing and deleting songs takes the API key.
 
 ---
 
