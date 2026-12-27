@@ -336,7 +336,7 @@ When you upload a clip and click **Identify**:
 
 ### Step 1 — Frontend
 
-`QueryPage` calls `queryClip(file)` → `POST /query` with the WAV, MP3, M4A or AU file.
+`QueryPage` calls `queryClip(file)` → `POST /query` with the WAV, MP3, M4A or AU file, or with a WAV of what the microphone heard (`lib/microphone.ts`).
 
 ### Step 2 — Backend
 

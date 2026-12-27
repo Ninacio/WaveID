@@ -317,6 +317,10 @@ def test_unsafe_names_are_still_refused(name):
         sanitize_filename(name)
 
 
+def test_only_the_app_itself_may_use_the_microphone():
+    assert "microphone=(self)" in client.get("/health").headers["permissions-policy"]
+
+
 def test_upload_is_prepared_off_the_event_loop(monkeypatch):
     """So that the server keeps answering while a long track is added."""
     loops = []

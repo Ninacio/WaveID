@@ -23,6 +23,10 @@ export function DashboardPage() {
   })
   // The newest in front.
   const tracks = useMemo(() => data?.toReversed() ?? [], [data])
+  const check = (clip: File) => {
+    setPendingClip(clip)
+    navigate("/query")
+  }
   const seconds = tracks.reduce((sum, track) => sum + track.duration, 0)
 
   return (
@@ -73,11 +77,8 @@ export function DashboardPage() {
             file={null}
             title="What's playing?"
             hint="Drop a clip or a whole set: WAV, MP3, M4A or AU"
-            onFile={(file) => {
-              if (!file) return
-              setPendingClip(file)
-              navigate("/query")
-            }}
+            onFile={(file) => file && check(file)}
+            onHeard={check}
           />
         </section>
         <RecentChecks history={history} limit={4} onChange={() => setHistory(loadHistory())} />

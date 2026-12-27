@@ -36,7 +36,7 @@ This document records security controls implemented in WaveID and remaining vuln
 - `X-Content-Type-Options: nosniff`
 - `X-Frame-Options: DENY`
 - `Referrer-Policy: strict-origin-when-cross-origin`
-- `Permissions-Policy` restricting camera/microphone/geolocation
+- `Permissions-Policy` that blocks the camera and geolocation, and allows the microphone to the app itself only
 - Content-Security-Policy for the static UI
 
 ### 6. Optional CORS lockdown

@@ -233,7 +233,16 @@ export function QueryPage() {
       {mode === "catalogue" ? (
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-12">
           <div className="space-y-4">
-            <FileDropzone file={file} onFile={setFile} playing={playing} className="min-h-104" />
+            <FileDropzone
+              file={file}
+              onFile={setFile}
+              onHeard={(clip) => {
+                setFile(clip)
+                check(clip)
+              }}
+              playing={playing}
+              className="min-h-104"
+            />
             {file && (
               <>
                 <WaveformPlayer file={file} onPlaying={setPlaying} />

@@ -42,7 +42,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         response.headers.setdefault(
             "Permissions-Policy",
-            "camera=(), microphone=(), geolocation=()",
+            # The app itself may listen, but nothing embedded in it.
+            "camera=(), microphone=(self), geolocation=()",
         )
         response.headers.setdefault(
             "Content-Security-Policy",

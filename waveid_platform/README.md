@@ -83,6 +83,8 @@ curl -X POST "http://localhost:8000/query" \
 
 The response lists top-k matched tracks with similarity scores.
 
+In the web UI you can also press **Listen** to record what is playing near you. Browsers only allow the microphone on `localhost` or over HTTPS, so on a phone that opens the app over plain HTTP, make a recording with the phone's own recorder and choose that file instead.
+
 ### 5. Verify the catalogue
 
 ```bash
