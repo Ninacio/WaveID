@@ -299,6 +299,16 @@
   }
 }
 
+/* The logo nods twice when it is pointed at. */
+.group\/logo:hover .mark-head {
+  animation: mark-nod 420ms ease-in-out 2;
+}
+@keyframes mark-nod {
+  45% {
+    rotate: 12deg;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

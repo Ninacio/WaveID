@@ -29,7 +29,7 @@ export const GROUNDS: Ground[] = [
 export const BRASS = GROUNDS[0]
 export const COBALT = GROUNDS[1]
 
-/** The plate on the home page and in the logo. */
+/** The plate on the home page. */
 export const HOUSE_FIGURE: Figure = {
   modes: [
     [3, 5, -1],

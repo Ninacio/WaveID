@@ -1,7 +1,7 @@
-import { drawPrint, figureFor, groundFor } from "@/lib/chladni"
+import { COBALT, drawPrint, figureFor, groundFor } from "@/lib/chladni"
 import { formatDuration } from "@/lib/format"
 import { Listener } from "@/lib/listener"
-import { MARK, MARK_WIDTH } from "@/lib/mark"
+import { BAND, BAND_WIDTH, CUPS, GAP, HEAD, NECK_AT, SHOULDERS, TILT } from "@/lib/mark"
 import type { Level, Slip } from "@/lib/slip"
 
 /** Prints a match slip as a picture, so that what is on the page is what gets sent. */
@@ -225,10 +225,29 @@ function lay(slip: Slip): Sheet {
     on.save()
     on.translate(EDGE, 26)
     on.scale(26 / 32, 26 / 32)
-    on.strokeStyle = INK
-    on.lineWidth = MARK_WIDTH
-    on.lineCap = "round"
-    on.stroke(new Path2D(MARK))
+    on.beginPath()
+    on.roundRect(0, 0, 32, 32, 3.7)
+    on.clip()
+    // A little smaller than the plate, and standing on its edge.
+    on.translate(16, 32)
+    on.scale(0.88, 0.88)
+    on.translate(-16, -32)
+    on.fillStyle = INK
+    on.fill(new Path2D(SHOULDERS))
+    on.translate(...NECK_AT)
+    on.rotate((TILT * Math.PI) / 180)
+    on.translate(-NECK_AT[0], -NECK_AT[1])
+    on.fill(new Path2D(HEAD))
+    const [cups, band] = [new Path2D(CUPS), new Path2D(BAND)]
+    on.strokeStyle = BRASS
+    on.lineWidth = 2 * GAP
+    on.stroke(cups)
+    on.lineWidth = BAND_WIDTH + 2 * GAP
+    on.stroke(band)
+    on.fillStyle = on.strokeStyle = COBALT.plate
+    on.lineWidth = BAND_WIDTH
+    on.stroke(band)
+    on.fill(cups, "evenodd")
     on.restore()
   })
   sheet.print("WaveID", EDGE + 35, 45, `800 17px ${DISPLAY}`)

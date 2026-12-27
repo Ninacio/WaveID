@@ -14,7 +14,7 @@ const LINKS = [
   { to: "/catalogue", name: "Catalogue" },
 ]
 
-/** The house figure, the one in the logo. */
+/** The house figure. */
 const draw: Drawing = (context, width, height) => {
   const size = Math.min(width, height)
   const image = figureImage(HOUSE_FIGURE, SHAPE, 360)

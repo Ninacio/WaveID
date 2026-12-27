@@ -1,6 +1,6 @@
 import { useEffect } from "react"
 
-/** Puts the avatar in the browser tab in place of the logo while a clip is being listened to:
+/** Turns the logo in the browser tab to its other colours while a clip is being listened to:
  * a long set takes a while, and people look at something else meanwhile. */
 export function useTabIcon(listening: boolean) {
   useEffect(() => {

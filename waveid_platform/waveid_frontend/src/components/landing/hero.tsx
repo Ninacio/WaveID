@@ -213,7 +213,7 @@ export function Hero({ home }: { home: Ground }) {
     <section ref={section} className="relative flex min-h-svh flex-col overflow-x-clip">
       <header className="mx-auto flex w-full max-w-[100rem] items-center gap-2 px-5 py-4 sm:px-8">
         <Link to="/" data-clear className="mr-auto rounded-md" aria-label="WaveID home">
-          <Logo className="[&_path]:stroke-primary-foreground [&_rect]:fill-primary" />
+          <Logo />
         </Link>
         <div data-clear className="flex items-center gap-2">
           <nav aria-label="On this page" className="hidden items-center gap-1 lg:flex">
