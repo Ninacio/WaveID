@@ -117,7 +117,7 @@ All routes are defined in `waveid_backend/main.py`.
 
 | Method | Endpoint | Purpose | Auth required* |
 |--------|----------|---------|----------------|
-| `GET` | `/health` | Health check → `{ "status": "ok", "key_needed": false }` | No |
+| `GET` | `/health` | Health check → `{ "status": "ok", "key_needed": false, "secure_port": null }`. `secure_port` is where it also answers over HTTPS, if it was started with `python -m waveid_backend` | No |
 | `GET` | `/docs` | Swagger UI (auto-generated) | No |
 | `POST` | `/auth/verify` | Validate an API key | No (but server must have key configured) |
 | `POST` | `/ingest-track` | Upload and index a reference track | Only if `WAVEID_REQUIRE_API_KEY=true` |

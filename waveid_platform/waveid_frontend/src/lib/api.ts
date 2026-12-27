@@ -201,6 +201,8 @@ export interface Health {
   status: string
   /** Whether editing and deleting songs takes a key. */
   key_needed: boolean
+  /** The port on which the server also answers over https. */
+  secure_port?: number | null
 }
 
 // ── Endpoints ───────────────────────────────────────────────────────────────

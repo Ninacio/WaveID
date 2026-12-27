@@ -113,6 +113,8 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 app.state.limiter = limiter
+# Set by `python -m waveid_backend`, which also answers over HTTPS.
+app.state.secure_port = None
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # Built by `npm run build` in waveid_frontend (not committed).
@@ -409,9 +411,14 @@ _AUDIO_MEDIA_TYPES = {
 
 @app.get("/health")
 @limiter.limit(RATE_LIMIT_DEFAULT)
-async def health(request: Request) -> dict[str, str | bool]:
-    """Whether the server runs, and whether changing the catalogue takes a key."""
-    return {"status": "ok", "key_needed": API_KEY_CONFIGURED}
+async def health(request: Request) -> dict[str, str | bool | int | None]:
+    """Whether the server runs, whether changing the catalogue takes a key, and the port of its
+    secure address, if it has one."""
+    return {
+        "status": "ok",
+        "key_needed": API_KEY_CONFIGURED,
+        "secure_port": request.app.state.secure_port,
+    }
 
 
 @app.post("/auth/verify", response_model=AuthVerifyResponse)

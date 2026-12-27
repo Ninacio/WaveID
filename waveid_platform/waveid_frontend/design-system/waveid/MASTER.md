@@ -46,7 +46,7 @@ built on: a sound, however it is played, settles into something you can recognis
   sand there jumps to the room. Its loudness is measured against the loudest lately, so quiet music
   moves the sand as well. The recording becomes a WAV and goes on like any other clip. It searches
   the catalogue, so never say it knows any song. If the microphone can't be used, the plate says why
-  and what to do. Keep it apart from "Listen along", which plays the sound of a check.
+  and what to do, and on a phone it leads to the secure page. Keep it apart from "Listen along", which plays the sound of a check.
 - **Every match can be heard.** Each song found has its part of the clip above the same part of
   the reference, to play together or one at a time. In a mix they open from the list, one at a
   time, and the first is open.

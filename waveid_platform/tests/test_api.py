@@ -466,6 +466,10 @@ def test_home_can_have_an_ipv6_address():
 
 
 def test_health_says_whether_a_key_is_needed(monkeypatch):
-    assert client.get("/health").json() == {"status": "ok", "key_needed": False}
+    assert client.get("/health").json() == {
+        "status": "ok",
+        "key_needed": False,
+        "secure_port": None,
+    }
     monkeypatch.setattr(main, "API_KEY_CONFIGURED", True)
     assert client.get("/health").json()["key_needed"] is True

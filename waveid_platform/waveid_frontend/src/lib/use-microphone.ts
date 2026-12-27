@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import { LEAST, Microphone, whyNot } from "@/lib/microphone"
+import { canAsk, LEAST, Microphone, securePage, whyNot } from "@/lib/microphone"
 import { stopPreview } from "@/lib/preview"
 
 /** Listens for a component, and lets go of the microphone when that leaves the page. */
@@ -9,6 +9,8 @@ export function useMicrophone(onHeard: (clip: File) => void) {
   const [seconds, setSeconds] = useState(0)
   const [silent, setSilent] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  /** Where the microphone would work, if not here. */
+  const [elsewhere, setElsewhere] = useState<string | null>(null)
   const [microphone, setMicrophone] = useState<Microphone | null>(null)
   const open = useRef<Microphone | null>(null)
   const asked = useRef<AbortController | null>(null)
@@ -50,6 +52,17 @@ export function useMicrophone(onHeard: (clip: File) => void) {
     // It would hear the app itself.
     stopPreview()
     setProblem(null)
+    if (!canAsk()) {
+      const page = await securePage()
+      if (asking.signal.aborted) return
+      setElsewhere(page)
+      setProblem(
+        page
+          ? "Your browser only allows the microphone on WaveID's secure page. It warns you the first time, because this is your own computer and not a public website. Choose to continue."
+          : whyNot(null)
+      )
+      return
+    }
     setSeconds(0)
     setSilent(false)
     setState("asking")
@@ -83,5 +96,5 @@ export function useMicrophone(onHeard: (clip: File) => void) {
     []
   )
 
-  return { state, seconds, silent, problem, level: microphone?.level, start, finish, cancel }
+  return { state, seconds, silent, problem, elsewhere, level: microphone?.level, start, finish, cancel }
 }
