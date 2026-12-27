@@ -20,6 +20,7 @@ const NAV = [
 /** The set checker is reached from Identify, and has no place of its own. */
 const isWithin = (to: string, path: string) => to === "/query" && path === "/sets"
 
+/** Markers move sideways only (`layout="x"`), or a scrolled page would make them fly in. */
 const slide = { type: "spring", stiffness: 480, damping: 38 } as const
 
 function Page() {
@@ -68,6 +69,7 @@ export function AppShell() {
                     {(isActive || isWithin(to, location.pathname)) && (
                       <motion.span
                         layoutId="nav"
+                        layout="x"
                         transition={slide}
                         className="absolute inset-0 rounded-full bg-primary"
                       />
@@ -114,6 +116,7 @@ export function AppShell() {
                 {(isActive || isWithin(to, location.pathname)) && (
                   <motion.span
                     layoutId="tab"
+                    layout="x"
                     transition={slide}
                     className="absolute inset-0 rounded-xl bg-brass"
                   />
