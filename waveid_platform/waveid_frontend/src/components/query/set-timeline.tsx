@@ -151,7 +151,7 @@ export function SetTimeline({
             </div>
           </div>
         )}
-        <div className="ml-auto">{children}</div>
+        <div className="ml-auto flex flex-wrap gap-2">{children}</div>
       </div>
 
       <div className="relative mt-4">

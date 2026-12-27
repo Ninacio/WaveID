@@ -11,6 +11,7 @@ const PAGES = {
   catalogue: () => import("@/pages/catalogue"),
   track: () => import("@/pages/track-detail"),
   settings: () => import("@/pages/settings"),
+  sets: () => import("@/pages/sets"),
 }
 
 const LandingPage = lazy(() => PAGES.landing().then((page) => ({ default: page.LandingPage })))
@@ -25,6 +26,7 @@ const TrackDetailPage = lazy(() =>
   PAGES.track().then((page) => ({ default: page.TrackDetailPage }))
 )
 const SettingsPage = lazy(() => PAGES.settings().then((page) => ({ default: page.SettingsPage })))
+const SetsPage = lazy(() => PAGES.sets().then((page) => ({ default: page.SetsPage })))
 
 /** Long enough for the page that was opened to have loaded and settled. */
 const REST_AFTER_MS = 2500
@@ -55,6 +57,7 @@ export default function App() {
           <Route path="/query" element={<QueryPage />} />
           <Route path="/catalogue" element={<CataloguePage />} />
           <Route path="/catalogue/:trackId" element={<TrackDetailPage />} />
+          <Route path="/sets" element={<SetsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

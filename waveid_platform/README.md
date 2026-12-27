@@ -102,6 +102,15 @@ any it finds in its log. To repair them, delete all the listed tracks and add th
 Deleting removes the stored audio too, so first copy it from `data/reference/` if you have
 no other copy.
 
+### 6. Score a DJ set
+
+Open `http://localhost:8000/sets` (also linked from Identify), drop recordings of sets whose real tracklist you know, and paste each tracklist. The page lists the songs WaveID found, missed and named wrongly, for each set and for all of them.
+
+- One song on each line, as `0:00 Artist - Title`. Times are optional; with them, a right name at the wrong time doesn't count. `ID - ID` lines are left out of the score.
+- Results of another recognition service can be pasted as its JSON reply, a CSV file or a list. "Gaps filled" is how many of the songs it missed were found by WaveID.
+- Names are matched by title and artist, whatever the capitals, accents or guest artists. Each match can be changed by hand.
+- Sets, results and scores stay in the browser. "Save scores" writes a CSV file.
+
 ---
 
 ## Tests
@@ -376,6 +385,13 @@ python -m scripts.query_smoke_test --reference "path/to/ref.wav" --query "path/t
 ```bash
 pip install pytest httpx
 python -m pytest tests
+```
+
+The rules of the set checker have their own tests (Node 22.18 or later):
+
+```bash
+cd waveid_frontend
+npm test
 ```
 
 The tests replace AcoustID, MusicBrainz and SoundCloud with stand-ins, so they need no keys or network. The two that fingerprint audio are skipped if `fpcalc` is missing. The API tests upload and query generated audio on a temporary catalogue, and the run fails if anything under `data/` changes.

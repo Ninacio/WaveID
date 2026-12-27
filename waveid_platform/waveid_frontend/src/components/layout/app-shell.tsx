@@ -17,6 +17,9 @@ const NAV = [
   { to: "/settings", label: "Settings", icon: Settings2 },
 ]
 
+/** The set checker is reached from Identify, and has no place of its own. */
+const isWithin = (to: string, path: string) => to === "/query" && path === "/sets"
+
 const slide = { type: "spring", stiffness: 480, damping: 38 } as const
 
 function Page() {
@@ -54,7 +57,7 @@ export function AppShell() {
                 className={({ isActive }) =>
                   cn(
                     "relative rounded-full px-5 py-2 text-sm font-semibold transition-colors",
-                    isActive
+                    isActive || isWithin(to, location.pathname)
                       ? "text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground"
                   )
@@ -62,7 +65,7 @@ export function AppShell() {
               >
                 {({ isActive }) => (
                   <>
-                    {isActive && (
+                    {(isActive || isWithin(to, location.pathname)) && (
                       <motion.span
                         layoutId="nav"
                         transition={slide}
@@ -102,13 +105,13 @@ export function AppShell() {
             className={({ isActive }) =>
               cn(
                 "relative flex flex-1 flex-col items-center gap-1 rounded-xl py-2 text-xs font-medium transition-colors",
-                isActive ? "text-ink" : "text-white/75"
+                isActive || isWithin(to, location.pathname) ? "text-ink" : "text-white/75"
               )
             }
           >
             {({ isActive }) => (
               <>
-                {isActive && (
+                {(isActive || isWithin(to, location.pathname)) && (
                   <motion.span
                     layoutId="tab"
                     transition={slide}

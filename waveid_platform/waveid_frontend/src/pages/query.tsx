@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { Globe, Library, Loader2, Volume2, VolumeX } from "lucide-react"
-import { useSearchParams } from "react-router-dom"
+import { Link, useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 
 import {
@@ -266,12 +266,23 @@ export function QueryPage() {
               </>
             )}
           </div>
-          <RecentChecks
-            history={history}
-            limit={7}
-            clearable
-            onChange={() => setHistory(loadHistory())}
-          />
+          <div className="space-y-8">
+            <RecentChecks
+              history={history}
+              limit={7}
+              clearable
+              onChange={() => setHistory(loadHistory())}
+            />
+            <p className="text-sm text-muted-foreground">
+              Know what was really played in a set?{" "}
+              <Link
+                to="/sets"
+                className="font-medium text-foreground underline underline-offset-4 hover:no-underline"
+              >
+                Score WaveID against the tracklist
+              </Link>
+            </p>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-12">

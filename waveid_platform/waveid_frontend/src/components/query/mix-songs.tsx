@@ -13,6 +13,7 @@ import { Print } from "@/components/lab/print"
 import { ComparePlayer, type Playing } from "@/components/query/compare-player"
 import { SetTimeline } from "@/components/query/set-timeline"
 import { TracklistExport } from "@/components/query/tracklist-export"
+import { ScoreButton } from "@/components/sets/score-button"
 import { ConfidenceBadge } from "@/components/common/confidence-badge"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -133,6 +134,7 @@ export function MixSongs({
           {mix && mix.query_duration > 0 && (
             <SetTimeline mix={mix} player={player} playable={file.size > 0}>
               {scan.data && <TracklistExport filename={file.name} mix={scan.data} />}
+              {scan.data?.done && <ScoreButton filename={file.name} mix={scan.data} />}
             </SetTimeline>
           )}
           <ol className="mt-3 divide-y divide-border">

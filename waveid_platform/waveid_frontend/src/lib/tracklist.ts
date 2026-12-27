@@ -82,6 +82,9 @@ function cell(value: string) {
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe
 }
 
+export const sheet = (rows: string[][]) =>
+  rows.map((row) => row.map(cell).join(",") + "\r\n").join("")
+
 function asCsv(_: string, mix: MixResponse, nameSong: NameSong) {
   const rows = entries(mix, nameSong).map(({ start, end, song }) => [
     clock(start),
@@ -93,7 +96,7 @@ function asCsv(_: string, mix: MixResponse, nameSong: NameSong) {
     song?.section.confidence_label ?? "",
   ])
   const head = ["Start", "End", "Title", "Artist", "ISRC", "From in the track", "Confidence"]
-  return [head, ...rows].map((row) => row.map(cell).join(",") + "\r\n").join("")
+  return sheet([head, ...rows])
 }
 
 const FRAMES = 75
@@ -152,11 +155,15 @@ export type Format = keyof typeof FORMATS
 
 export function saveTracklist(format: Format, filename: string, contents: string) {
   const { file, type } = FORMATS[format]
+  saveText(file(filename), contents, type)
+}
+
+export function saveText(name: string, contents: string, type: string) {
   // The mark at the front tells spreadsheets and players that accents are UTF-8.
   const blob = new Blob(["\ufeff", contents], { type: `${type};charset=utf-8` })
   const link = document.createElement("a")
   link.href = URL.createObjectURL(blob)
-  link.download = file(filename)
+  link.download = name
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
