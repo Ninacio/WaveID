@@ -20,6 +20,9 @@ import { cn } from "@/lib/utils"
 
 const NONE: MixSection[] = []
 
+/** Scanning a clip this long takes a noticeable time. */
+const LONG_SECONDS = 300
+
 const TONE = { high: "text-signal", medium: "text-accent", low: "text-foreground/70" }
 
 /** The same song in the same place, though the scan may since have moved its ends. */
@@ -51,6 +54,7 @@ function SongCompare({
 
 export function MixSongs({
   scan,
+  duration,
   file,
   playing,
   compareFirst,
@@ -58,6 +62,8 @@ export function MixSongs({
   onArrive,
 }: {
   scan: ReturnType<typeof useMixScan>
+  /** Of the clip, in seconds. */
+  duration: number
   file: File
   playing: Playing
   /** Opens the first song's comparison once the scan is done. */
@@ -100,18 +106,18 @@ export function MixSongs({
           <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
           {scan.progress?.heard
             ? `Listened to ${formatTime(scan.progress.heard)} of ${formatTime(scan.progress.query_duration)}.`
-            : "Listening through the clip."}{" "}
-          A long set can take 20 minutes or more; keep this page open.
+            : "Listening through the clip."}
+          {duration >= LONG_SECONDS && " A long set can take a while, so keep this page open."}
         </p>
       )}
       {scan.data && !scan.data.done && (
         <p className="mt-2 flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
           {scan.data.heard
             ? `The scan was stopped at ${formatTime(scan.data.heard)} of ${formatTime(scan.data.query_duration)}, so there may be more.`
-            : "The scan was stopped before it found anything out."}
+            : "This clip hasn't been checked part by part."}
           {onRescan && (
             <Button variant="link" size="sm" className="px-0" onClick={onRescan}>
-              Scan again
+              {scan.data.heard ? "Scan again" : "Check it now"}
             </Button>
           )}
         </p>

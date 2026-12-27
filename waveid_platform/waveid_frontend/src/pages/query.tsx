@@ -15,9 +15,9 @@ import {
 } from "@/lib/api"
 import { keepSound, wantsSound } from "@/lib/listen-along"
 import { clearPendingClip, pendingClip } from "@/lib/pending-clip"
-import { MIX_SECONDS } from "@/lib/mix-scan"
 import { keepMix, keepResult, loadHistory, type QueryHistoryEntry } from "@/lib/query-history"
 import { readCheck } from "@/lib/saved-checks"
+import { needsScan } from "@/lib/scan-length"
 import { newId } from "@/lib/utils"
 import { FileDropzone } from "@/components/common/file-dropzone"
 import { PageHeader } from "@/components/common/page-header"
@@ -137,7 +137,7 @@ export function QueryPage() {
       id: openId,
       data,
       file: kept ?? new File([], entry?.filename ?? "Clip"),
-      mix: mix ?? (data.query_duration >= MIX_SECONDS ? stopped : undefined),
+      mix: mix ?? (needsScan(data.query_duration, data.confidence_label) ? stopped : undefined),
     }
   }, [past.data, openId])
   const shown = live ?? old

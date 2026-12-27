@@ -5,6 +5,7 @@ import { toast } from "sonner"
 
 import { ACCEPTED, count } from "@/lib/format"
 import { loadHistory } from "@/lib/query-history"
+import { MIX_SECONDS } from "@/lib/scan-length"
 import { readCheck } from "@/lib/saved-checks"
 import { addChecked, addFile } from "@/lib/set-tests"
 import { isAudioFile } from "@/components/common/file-dropzone"
@@ -15,8 +16,10 @@ export function AddSet({ known }: { known: string[] }) {
   const navigate = useNavigate()
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
-  // Only whole checks of something long enough to be scanned for songs.
-  const [recent] = useState(() => loadHistory().filter((e) => e.scanned && e.clip))
+  // Only whole checks of something long enough to be a set.
+  const [recent] = useState(() =>
+    loadHistory().filter((e) => e.scanned && e.clip && (e.heard ?? 0) >= MIX_SECONDS)
+  )
   const left = recent.filter((e) => !known.includes(e.filename.replace(/\.[^.]+$/, ""))).slice(0, 5)
   const open = (id: string) => navigate(`/sets?set=${id}`)
 

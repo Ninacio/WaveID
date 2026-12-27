@@ -5,7 +5,8 @@ import { toast } from "sonner"
 import { audioLevel } from "@/lib/audio"
 import { BRASS, figureFor, groundFor, HOUSE_FIGURE } from "@/lib/chladni"
 import { ACCEPTED, formatBytes } from "@/lib/format"
-import { LEAST } from "@/lib/microphone"
+import { LEAST, MOST } from "@/lib/microphone"
+import { SET_SECONDS } from "@/lib/scan-length"
 import { useMicrophone } from "@/lib/use-microphone"
 import { cn } from "@/lib/utils"
 import { formatTime } from "@/lib/verdict"
@@ -108,7 +109,9 @@ export function FileDropzone({
                 ? "Allow it if your browser asks."
                 : silent
                   ? "Nothing is coming through. Check the microphone."
-                  : "Ten seconds of a song, or up to ten minutes of a set."}
+                  : seconds < SET_SECONDS
+                    ? `10 seconds is enough for a song. For a DJ set, keep going for at least ${SET_SECONDS}.`
+                    : `Enough for a DJ set. You can keep going for up to ${MOST / 60} minutes.`}
             </p>
           </div>
         ) : (
@@ -169,17 +172,19 @@ export function FileDropzone({
                   Open the secure page
                 </a>
               </Button>
-            ) : onHeard && (
-              <Button
-                ref={listen}
-                variant="ghost"
-                className="border border-current hover:bg-black/10 focus-visible:outline-current"
-                onClick={() => void microphone.start()}
-                disabled={disabled}
-              >
-                <Mic />
-                Listen
-              </Button>
+            ) : (
+              onHeard && (
+                <Button
+                  ref={listen}
+                  variant="ghost"
+                  className="border border-current hover:bg-black/10 focus-visible:outline-current"
+                  onClick={() => void microphone.start()}
+                  disabled={disabled}
+                >
+                  <Mic />
+                  Listen
+                </Button>
+              )
             )}
             <Button
               className={cn(

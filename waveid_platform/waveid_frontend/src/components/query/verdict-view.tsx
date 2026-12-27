@@ -18,6 +18,7 @@ import { useClipTempo } from "@/lib/use-clip-tempo"
 import { useFinds } from "@/lib/use-finds"
 import { useListenAlong, useListening } from "@/lib/use-listen-along"
 import { resultText } from "@/lib/result-text"
+import { MIX_SECONDS, SET_SECONDS } from "@/lib/scan-length"
 import { clipOutline, makeSlip, toBars } from "@/lib/slip"
 import { useSongNames } from "@/lib/songs"
 import { useTabIcon } from "@/lib/tab-icon"
@@ -104,7 +105,7 @@ export function VerdictView({
   const [playing, setPlaying] = useState<string | null>(null)
   const [top, ...others] = result?.matches ?? []
   const duration = result?.query_duration ?? 0
-  const scan = useMixScan(file, duration, saved, onScan)
+  const scan = useMixScan(file, result, saved, onScan)
   // A clip holding several songs has no single verdict: the list is the answer.
   const scanned = scan.data ?? scan.progress
   const songs = new Set(scanned?.sections.map((s) => s.track_id)).size
@@ -407,6 +408,8 @@ export function VerdictView({
                       {nameSong(top.track_id, top.filename).name}
                     </Link>
                     , but there isn&apos;t enough to say it&apos;s the same song.
+                    {duration < SET_SECONDS &&
+                      ` If this is from a DJ set or a remix, try again with at least ${SET_SECONDS} seconds.`}
                   </>
                 )}
               </p>
@@ -477,9 +480,12 @@ export function VerdictView({
         )}
       >
         <div className="min-w-0">
-          {scan.fetchStatus !== "idle" || scan.data || scan.isError ? (
+          {/* The verdict on a short clip already says that nothing was found. */}
+          {(scan.fetchStatus !== "idle" || scan.data || scan.isError) &&
+          !(scan.data?.done && !songs && duration < MIX_SECONDS) ? (
             <MixSongs
               scan={scan}
+              duration={duration}
               file={file}
               playing={players}
               compareFirst={isMix}

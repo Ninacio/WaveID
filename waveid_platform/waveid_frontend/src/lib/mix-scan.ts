@@ -1,16 +1,14 @@
 import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
-import { queryMix, type MixResponse } from "@/lib/api"
+import { queryMix, type MixResponse, type QueryResponse } from "@/lib/api"
+import { needsScan } from "@/lib/scan-length"
 
-/** Clips at least this long are scanned for more than one song. */
-export const MIX_SECONDS = 20
-
-/** Scans a long clip for every song in it; does nothing for a short one, or for a check
- * whose scan is already there. `keep` gets what is known at each step. */
+/** Scans a clip for every song in it, unless it is short and has its answer, or its scan is
+ * already there. `keep` gets what is known at each step. */
 export function useMixScan(
   file: File,
-  duration: number,
+  result: QueryResponse | null,
   saved: MixResponse | undefined,
   keep: ((mix: MixResponse) => void) | undefined
 ) {
@@ -19,7 +17,7 @@ export function useMixScan(
     queryKey: ["query-mix", file.name, file.size, file.lastModified],
     // Taking the signal stops the scan when the results are closed.
     queryFn: ({ signal }) => queryMix(file, signal, setProgress),
-    enabled: !saved && duration >= MIX_SECONDS,
+    enabled: !saved && !!result && needsScan(result.query_duration, result.confidence_label),
     retry: false,
     refetchOnWindowFocus: false,
   })

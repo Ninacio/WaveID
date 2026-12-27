@@ -88,7 +88,7 @@ curl -X POST "http://localhost:8000/query" \
 
 The response lists top-k matched tracks with similarity scores.
 
-In the web UI you can also press **Listen** to record what is playing near you. Browsers only allow the microphone on `localhost` or over HTTPS, so on a phone use the `https://` address from step 3.
+In the web UI you can also press **Listen** to record what is playing near you. Browsers only allow the microphone on `localhost` or over HTTPS, so on a phone use the `https://` address from step 3. About 10 seconds is enough for a song. Record at least 45 seconds of a DJ set, where a song may play over another beat.
 
 ### 5. Verify the catalogue
 
