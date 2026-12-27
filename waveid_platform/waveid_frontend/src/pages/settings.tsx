@@ -97,8 +97,8 @@ export function SettingsPage() {
       </div>
 
       <p className="text-sm text-muted-foreground">
-        Uploads can be WAV, MP3 or AU files of up to 150 MB and 60 minutes. For developers, there
-        are{" "}
+        Uploads can be WAV, MP3, M4A or AU files of up to 150 MB and 60 minutes. For developers,
+        there are{" "}
         <a
           href="/docs"
           target="_blank"

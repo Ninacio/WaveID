@@ -4,12 +4,10 @@ import { toast } from "sonner"
 
 import { audioLevel } from "@/lib/audio"
 import { BRASS, figureFor, groundFor, HOUSE_FIGURE } from "@/lib/chladni"
-import { formatBytes } from "@/lib/format"
+import { ACCEPTED, formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { Plate } from "@/components/lab/plate"
 import { Button } from "@/components/ui/button"
-
-const ACCEPTED = [".wav", ".mp3", ".au"]
 
 export function isAudioFile(file: File): boolean {
   return ACCEPTED.some((extension) => file.name.toLowerCase().endsWith(extension))
@@ -22,7 +20,7 @@ export function FileDropzone({
   onFile,
   disabled,
   title = "Drop a clip here",
-  hint = "WAV, MP3 or AU, up to 150 MB and 60 minutes",
+  hint = "WAV, MP3, M4A or AU, up to 150 MB and 60 minutes",
   playing = false,
   onOver,
   className,
@@ -52,7 +50,7 @@ export function FileDropzone({
   const pick = (picked: File | undefined) => {
     if (!picked) return
     if (isAudioFile(picked)) onFile(picked)
-    else toast.error("WaveID can't read that file. Use a WAV, MP3 or AU.")
+    else toast.error("WaveID can't read that file. Use a WAV, MP3, M4A or AU.")
   }
 
   const controls = (

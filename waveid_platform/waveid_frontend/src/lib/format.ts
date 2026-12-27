@@ -1,3 +1,6 @@
+/** The audio files the server reads. */
+export const ACCEPTED = [".wav", ".mp3", ".m4a", ".au"]
+
 export function formatDuration(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds))
   const hours = Math.floor(whole / 3600)
@@ -18,5 +21,5 @@ export function count(number: number, one: string, many = `${one}s`): string {
 
 /** What to call a track: its title, or its file name without the extension. */
 export function trackName(track: { title?: string; filename: string }): string {
-  return track.title || track.filename.replace(/\.(mp3|wav|au)$/i, "")
+  return track.title || track.filename.replace(/\.(mp3|wav|m4a|au)$/i, "")
 }

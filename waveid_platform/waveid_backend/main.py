@@ -70,6 +70,7 @@ from .config import (
 from .middleware.frontend import FrontendMiddleware, built_files
 from .middleware.security_headers import SecurityHeadersMiddleware
 from .security.auth import verify_api_key_value
+from .security.local import require_this_computer
 from .security.validation import read_bounded_upload, validate_track_id, validate_upload
 from .services import landmarks, mix
 from .services.alignment import check_against_audio
@@ -401,6 +402,7 @@ _STRENGTH_BY_LABEL = {"high": "strong", "medium": "moderate", "low": "weak"}
 _AUDIO_MEDIA_TYPES = {
     ".mp3": "audio/mpeg",
     ".wav": "audio/wav",
+    ".m4a": "audio/mp4",
     ".au": "audio/basic",
 }
 
@@ -998,8 +1000,10 @@ async def delete_catalogue_track(
 async def reset_catalogue_endpoint(
     request: Request,
     _: None = Depends(_require_api_key_when_configured),
+    __: None = Depends(require_this_computer),
 ) -> dict[str, str]:
-    """Wipe all ingested tracks and embeddings. Requires a valid API key."""
+    """Wipe all ingested tracks and embeddings. Only from the computer the server runs on,
+    and with its API key if it has one."""
     with _catalogue_lock:
         reset_catalogue(persist=True)
         reset_search(persist=True)

@@ -28,7 +28,7 @@ This document records security controls implemented in WaveID and remaining vuln
 
 ### 4. Authentication
 - `POST /auth/verify` validates API keys (constant-time comparison via `hmac.compare_digest`).
-- `POST /reset-catalogue` requires API key when `WAVEID_API_KEY` is set.
+- `POST /reset-catalogue` requires API key when `WAVEID_API_KEY` is set, and is only answered on the computer the server runs on (`security/local.py`).
 - `POST /ingest-track` requires API key when both `WAVEID_API_KEY` and `WAVEID_REQUIRE_API_KEY=true`.
 - Demo/dev mode: when no API key is configured, ingest/query/reset remain open (logged warning on startup).
 

@@ -6,10 +6,9 @@ import { toast } from "sonner"
 import { cn, newId } from "@/lib/utils"
 import { ingestTrack } from "@/lib/api"
 import { HOUSE_FIGURE } from "@/lib/chladni"
-import { count, formatBytes, trackName } from "@/lib/format"
+import { ACCEPTED, count, formatBytes, trackName } from "@/lib/format"
 import { Plate } from "@/components/lab/plate"
 import { Button } from "@/components/ui/button"
-const ACCEPTED = [".wav", ".mp3", ".au"]
 // The server's limits for reference tracks (see config.py).
 const MAX_MB = 150
 const MAX_MINUTES = 60
@@ -27,7 +26,7 @@ interface QueueItem {
 function validate(file: File): string | null {
   const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase()
   if (!ACCEPTED.includes(ext))
-    return `WaveID can't read ${ext || "files without an extension"}. Use WAV, MP3 or AU.`
+    return `WaveID can't read ${ext || "files without an extension"}. Use WAV, MP3, M4A or AU.`
   if (file.size === 0) return "This file is empty."
   if (file.size > MAX_MB * 1024 * 1024) return `Larger than ${MAX_MB} MB.`
   return null
@@ -151,7 +150,7 @@ export function BulkIngest() {
                 {dragActive ? "Let go" : running ? "Adding songs" : "Add songs"}
               </h2>
               <p className="text-sm">
-                Drop WAV, MP3 or AU files, up to {MAX_MB} MB and {MAX_MINUTES} minutes each
+                Drop WAV, MP3, M4A or AU files, up to {MAX_MB} MB and {MAX_MINUTES} minutes each
               </p>
             </div>
             <Button

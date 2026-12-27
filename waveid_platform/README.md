@@ -73,7 +73,7 @@ uvicorn waveid_backend.main:app --reload --host 0.0.0.0 --port 8000
 
 ### 4. Query with a clip
 
-Upload a short audio clip (WAV, MP3, or AU) that matches one of the ingested tracks (or a transformed variant):
+Upload a short audio clip (WAV, MP3, M4A, or AU) that matches one of the ingested tracks (or a transformed variant):
 
 ```bash
 curl -X POST "http://localhost:8000/query" \
@@ -118,7 +118,7 @@ cp .env.example .env   # Windows: copy .env.example .env
 
 The server and the scripts read `waveid_platform/.env` wherever they are started from. A real environment variable wins over the same name in the file. Git ignores `.env`: never commit it.
 
-**Protecting the server:** with `WAVEID_API_KEY` set, delete, reset and metadata edits need that key. Uploading reference tracks needs it too if `WAVEID_REQUIRE_API_KEY=true`. Queries, identification and the catalogue list stay open. Enter the same key on the Settings page of the web UI.
+**Protecting the server:** with `WAVEID_API_KEY` set, delete, reset and metadata edits need that key. Uploading reference tracks needs it too if `WAVEID_REQUIRE_API_KEY=true`. Queries, identification and the catalogue list stay open. The whole catalogue can only be cleared on the computer the server runs on, with the app opened at `localhost`, key or no key; requests from other devices, through a tunnel or from another website are refused. Enter the same key on the Settings page of the web UI.
 
 **Global identification of uploads** needs two things:
 
@@ -161,7 +161,7 @@ curl "http://localhost:8000/health"
 
 ### `POST /ingest-track`
 
-Ingest a reference track. Upload an audio file (WAV, MP3, or AU). The file is segmented, embedded, and added to the catalogue. Max file size: 150 MB; max duration: 60 minutes. An hour of MP3 fits at up to 320 kbit/s; an hour of CD-quality WAV does not, so convert it first.
+Ingest a reference track. Upload an audio file (WAV, MP3, M4A such as a voice memo, or AU). The file is segmented, embedded, and added to the catalogue. Max file size: 150 MB; max duration: 60 minutes. An hour of MP3 fits at up to 320 kbit/s; an hour of CD-quality WAV does not, so convert it first.
 
 Adding an hour-long track took about half a minute and up to 2.5 GB of memory on a 4-core machine, and the server answers nothing else meanwhile. Each query that compares a clip with such a track takes several seconds, and the list of songs in a mix takes far longer. To change the limits, see `.env.example`.
 

@@ -320,7 +320,7 @@ export function QueryPage() {
                 <>
                   <FileDropzone
                     title="Drop a whole track here"
-                    hint="WAV, MP3 or AU, up to 150 MB"
+                    hint="WAV, MP3, M4A or AU, up to 150 MB"
                     file={globalFile}
                     onFile={setGlobalFile}
                     disabled={globalPending}

@@ -4,6 +4,7 @@ import { getTrackAudioUrl } from "@/lib/api"
 import { audioContext } from "@/lib/audio"
 import { pageTurn } from "@/lib/breather"
 import { cutMp3, cutWav } from "@/lib/cut"
+import { cutM4a } from "@/lib/cut-m4a"
 import { LineUp, noteStarts } from "@/lib/line-up"
 import { evenOut, loudness, mono } from "@/lib/loudness"
 import { followTune } from "@/lib/tune"
@@ -70,7 +71,9 @@ async function decode(bytes: ArrayBuffer) {
 export async function loadClip(file: File, from: number, seconds: number): Promise<AudioBuffer> {
   const cut = /\.wav$/i.test(file.name)
     ? await cutWav(file, () => from, seconds)
-    : await cutMp3(file, from, seconds)
+    : /\.m4a$/i.test(file.name)
+      ? await cutM4a(file, () => from, seconds)
+      : await cutMp3(file, from, seconds)
   const sound = await decode(cut?.bytes ?? (await file.arrayBuffer()))
   const skip = cut?.skip ?? from
   return slice(sound, skip, Math.min(seconds, sound.duration - skip))

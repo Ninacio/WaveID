@@ -137,7 +137,7 @@ export interface Rest {
 /** The rest of an MP3 from a time on, for a player to start at. Asked to jump there itself, a
  * browser can end up 14 seconds away without knowing it, if the bitrate varies. */
 export async function restOfMp3(file: File, from: number, warmUp = WARM_UP): Promise<Rest | null> {
-  if (/\.wav$/i.test(file.name)) return null
+  if (/\.(wav|m4a)$/i.test(file.name)) return null
   const frames = await framesOf(file)
   if (!frames) return null
   const { starts, samples, rate, extra } = frames

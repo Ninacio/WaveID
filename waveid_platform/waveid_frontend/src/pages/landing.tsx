@@ -49,7 +49,7 @@ export function LandingPage() {
       const file = event.dataTransfer?.files[0]
       if (!file) return
       if (!isAudioFile(file)) {
-        toast.error("WaveID can't read that file. Use a WAV, MP3 or AU.")
+        toast.error("WaveID can't read that file. Use a WAV, MP3, M4A or AU.")
         return
       }
       setPendingClip(file)

@@ -72,7 +72,7 @@ export function DashboardPage() {
           <FileDropzone
             file={null}
             title="What's playing?"
-            hint="Drop a clip or a whole set: WAV, MP3 or AU"
+            hint="Drop a clip or a whole set: WAV, MP3, M4A or AU"
             onFile={(file) => {
               if (!file) return
               setPendingClip(file)
