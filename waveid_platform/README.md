@@ -65,11 +65,16 @@ cd waveid_frontend
 npm install
 npm run build
 cd ..
-uvicorn waveid_backend.main:app --reload --host 0.0.0.0 --port 8000
+python -m waveid_backend
 ```
 
 - **Web UI:** `http://localhost:8000` – the React frontend (needs the build above)
 - **API docs:** `http://localhost:8000/docs`
+- **On your phone:** the `https://` address it prints when it starts, such as `https://192.168.1.10:8443`, on the same Wi-Fi
+
+The phone warns you the first time, because WaveID makes the certificate for that address itself. On an iPhone choose **Show Details**, then **visit this website**; on Android choose **Advanced**, then **Proceed**. Only do that for the address WaveID printed. If the page doesn't open at all, let Python through the computer's firewall. The certificate and its key are kept in `data/certificate/`, which Git ignores: don't share the key.
+
+While working on the backend, `uvicorn waveid_backend.main:app --reload --host 0.0.0.0 --port 8000` restarts it after every change, but has no secure address. Run one or the other, not both: each keeps the catalogue in memory.
 
 ### 4. Query with a clip
 
@@ -83,7 +88,7 @@ curl -X POST "http://localhost:8000/query" \
 
 The response lists top-k matched tracks with similarity scores.
 
-In the web UI you can also press **Listen** to record what is playing near you. Browsers only allow the microphone on `localhost` or over HTTPS, so on a phone that opens the app over plain HTTP, make a recording with the phone's own recorder and choose that file instead.
+In the web UI you can also press **Listen** to record what is playing near you. Browsers only allow the microphone on `localhost` or over HTTPS, so on a phone use the `https://` address from step 3.
 
 ### 5. Verify the catalogue
 
@@ -154,7 +159,7 @@ curl "http://localhost:8000/health"
 **Response:**
 
 ```json
-{"status": "ok", "key_needed": false}
+{"status": "ok", "key_needed": false, "secure_port": null}
 ```
 
 `key_needed` is true if editing and deleting songs takes the API key.

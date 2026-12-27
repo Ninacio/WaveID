@@ -34,6 +34,7 @@ REFERENCE_DIR = DATA_DIR / "reference"
 QUERY_DIR = DATA_DIR / "query"
 INDEX_DIR = DATA_DIR / "index"
 EMBEDDINGS_DIR = DATA_DIR / "embeddings"
+CERTIFICATE_DIR = DATA_DIR / "certificate"
 
 # Audio ingestion defaults
 SAMPLE_RATE = int(os.getenv("WAVEID_SAMPLE_RATE", "16000"))

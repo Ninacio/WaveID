@@ -87,7 +87,7 @@ Before exposing WaveID to the public internet:
 1. Set `WAVEID_API_KEY` to a strong random value (32+ chars).
 2. Set `WAVEID_REQUIRE_API_KEY=true`.
 3. Leave `WAVEID_RESET_ON_STARTUP` unset or `false` (the default).
-4. Deploy behind HTTPS.
+4. Deploy behind HTTPS. The certificate that `python -m waveid_backend` makes itself is for a home network: no browser trusts it by itself.
 5. Restrict or disable `/docs` and `/redoc`.
 6. Set `WAVEID_CORS_ORIGINS` to your frontend origin only.
 7. Use Redis-backed rate limiting.

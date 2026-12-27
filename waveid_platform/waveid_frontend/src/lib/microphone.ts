@@ -1,6 +1,8 @@
 /** Listens through the microphone and makes a WAV of it, so that everything that works with a
  * clip from a file works with it too. */
 
+import { getHealth } from "@/lib/api"
+
 /** The least worth searching for, and the most kept, in seconds. */
 export const LEAST = 5
 export const MOST = 600
@@ -12,6 +14,8 @@ const FORGET = 0.997
 /** Below this the microphone is off or covered: even a quiet room is louder. */
 const NOTHING = 0.0005
 
+export const canAsk = () => window.isSecureContext && !!navigator.mediaDevices
+
 const NEEDS_HTTPS =
   "Browsers only allow the microphone over https, or on the computer WaveID runs on. Record it with your phone's own recorder instead, then choose that file."
 
@@ -22,8 +26,14 @@ const WHY: Record<string, string> = {
   NotReadableError: "Another app is using the microphone. Close it, then try again.",
 }
 
+/** This page at the server's secure address, if it has one. */
+export async function securePage(): Promise<string | null> {
+  const port = window.isSecureContext ? null : (await getHealth().catch(() => null))?.secure_port
+  return port ? `https://${window.location.hostname}:${port}${window.location.pathname}` : null
+}
+
 export function whyNot(error: unknown): string {
-  if (!window.isSecureContext || !navigator.mediaDevices) return NEEDS_HTTPS
+  if (!canAsk()) return NEEDS_HTTPS
   return WHY[(error as Error)?.name] ?? "The microphone didn't start. Try again."
 }
 
@@ -88,7 +98,7 @@ export class Microphone {
 
   /** Call it from a press, or some browsers won't start. `onEnd` is told when it can't go on. */
   static async open(signal: AbortSignal, onEnd: () => void): Promise<Microphone> {
-    if (!window.isSecureContext || !navigator.mediaDevices) throw new Error(NEEDS_HTTPS)
+    if (!canAsk()) throw new Error(NEEDS_HTTPS)
     const context = new AudioContext()
     let stream: MediaStream | null = null
     try {

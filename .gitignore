@@ -25,6 +25,10 @@ Dissertation/
 **/contrastive_pairs/*.npy
 waveid_platform/data/embeddings/
 
+# The certificate of the secure address and its key (never commit)
+waveid_platform/data/certificate/
+*.pem
+
 # Python cache/build artifacts
 **/__pycache__/
 *.py[cod]

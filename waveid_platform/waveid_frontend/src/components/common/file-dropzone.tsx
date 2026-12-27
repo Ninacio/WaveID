@@ -54,7 +54,7 @@ export function FileDropzone({
   }
 
   const microphone = useMicrophone((clip) => onHeard?.(clip))
-  const { state, seconds, silent, problem } = microphone
+  const { state, seconds, silent, problem, elsewhere } = microphone
   const busy = disabled || state !== "off"
   const enough = seconds >= LEAST
   // The button that was pressed is gone, so the keyboard goes to the one in its place.
@@ -158,7 +158,18 @@ export function FileDropzone({
           </Button>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
-            {onHeard && (
+            {elsewhere ? (
+              <Button
+                asChild
+                variant="ghost"
+                className="border border-current hover:bg-black/10 focus-visible:outline-current"
+              >
+                <a href={elsewhere}>
+                  <Mic />
+                  Open the secure page
+                </a>
+              </Button>
+            ) : onHeard && (
               <Button
                 ref={listen}
                 variant="ghost"
@@ -194,7 +205,7 @@ export function FileDropzone({
         // A drag through the sand is not a click.
         const { x, y } = pressed.current
         const still = Math.hypot(event.clientX - x, event.clientY - y) < 6
-        const onControl = (event.target as HTMLElement).closest("button, input")
+        const onControl = (event.target as HTMLElement).closest("a, button, input")
         if (still && !onControl && !file && !busy) input.current?.click()
       }}
       onDragOver={(event) => {
