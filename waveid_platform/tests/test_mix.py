@@ -204,6 +204,36 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(len(self._joined(self.song, second_at=55)), 2)
 
 
+class RepeatTest(unittest.TestCase):
+    """A DJ holds ten seconds of a song by starting them over, under another song."""
+
+    song, other = _noise(1, 80), _noise(2, 60)
+    held = np.tile(song[20 * _SR : 30 * _SR], 6)
+
+    def _repeats(self, clip: np.ndarray, track: str = "song") -> list[tuple[str, float, float]]:
+        first = {"reference_id": track, "query_begin": 0, "query_end": 10, "reference_begin": 20,
+                 "reference_end": 30, "rate": 1.0, "semitones": 0, "fit": 0.6}  # fmt: skip
+        with _stored({"song": self.song, "other": self.other}):
+            found, hits = mix.with_repeats(mix.add_weak([first], []), [], clip, _SR)
+        self.assertTrue(all(hit["id"] == track for _, _, hit in hits))
+        return [(s["reference_id"], s["query_begin"], s["query_end"]) for s in found]
+
+    def test_a_held_phrase_is_followed_until_it_ends(self) -> None:
+        clip = self.held + self.other
+        clip[42 * _SR :] = _noise(3, 18)
+        ((track, begin, end),) = self._repeats(clip)
+        self.assertEqual((track, begin), ("song", 0))
+        self.assertAlmostEqual(end, 42, delta=4)
+
+    def test_a_song_heard_once_does_not_grow(self) -> None:
+        clip = self.other.copy()
+        clip[: 10 * _SR] += self.song[20 * _SR : 30 * _SR]
+        self.assertEqual(self._repeats(clip), [("song", 0, 10)])
+
+    def test_a_song_that_is_not_there_does_not_grow(self) -> None:
+        self.assertEqual(self._repeats(self.held, "other"), [("other", 0, 10)])
+
+
 class VoiceFitTest(unittest.TestCase):
     def test_a_voice_fits_over_another_beat_and_a_beat_alone_does_not(self) -> None:
         def band(low: float, high: float, seed: int) -> np.ndarray:

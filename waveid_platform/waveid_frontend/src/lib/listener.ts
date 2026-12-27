@@ -19,6 +19,9 @@ const SOUND = 4
 const PAD = 5
 const SHELL = 7
 const FACE = 9
+/** The arm that comes up to the right cup, with a mitten for a hand, and its thumb. */
+const ARM = 11
+const THUMB = 12
 
 const EAR: Point = [0.335, 0.45, 0]
 /** The seam of a cup, between the cushion on the ear and the shell outside. */
@@ -70,6 +73,43 @@ const TRAIL = 0.06
 const STIFF = 9
 const DAMPING = 0.72
 
+/** The arm, as round and plain as the rest of it: one soft tube from inside the shoulder to the
+ * tips of a mitten. Where it leaves the body, how long it is above and below the elbow, and
+ * which way the elbow points once the hand is up. */
+const SHOULDER: Point = [0.42, -0.36, 0]
+const UPPER = 0.46
+const LOWER = 0.56
+const ELBOW: Point = [1, -1.6, 0.2]
+/** Half as thick at each of the points it runs through, from the shoulder to the tips. */
+const THICK = [0.14, 0.15, 0.135, 0.105, 0.092, 0.088, 0.08]
+/** The mitten holds the cup from behind and below, so that its figure can still be seen: the
+ * angle around the cup, how far off its middle (1 is the rim), and how far out from the seam. */
+type Bend = [turn: number, off: number, out: number]
+const MITTEN: Bend[] = [
+  [-34, 1.9, -0.05],
+  [-10, 1.52, -0.01],
+  [18, 1.4, 0.01],
+  [48, 1.22, 0.035],
+]
+const HOLD: { through: [Bend, Bend, Bend]; thick: number } = {
+  through: [
+    [-52, 1.4, 0],
+    [-84, 1.4, 0.05],
+    [-116, 1.16, 0.075],
+  ],
+  thick: 0.052,
+}
+/** How far below its cup the hand starts, and how far the shoulder comes up with it. */
+const REACH = 1.05
+const SHRUG = 0.05
+/** The arm sets off gently and settles softly: it follows a pull that builds up over so many
+ * seconds. How quickly it follows, and how little it swings past. */
+const PULL = 0.6
+const EAGER = 10
+const SETTLED = 0.82
+/** Points along the arm that are worked out for every frame. */
+const JOINTS = 40
+
 /** What it makes of the sound: still listening, sure of the song, in two minds, or nothing
  * it knows. */
 export type Mood = "listening" | "sure" | "unsure" | "nothing"
@@ -81,6 +121,12 @@ const POSTURES = {
   nothing: { proud: 0, lean: 0, off: 1 },
 }
 type Posture = (typeof POSTURES)["listening"]
+
+/** From 0 to 1 and no further, gently at both ends. */
+const smooth = (t: number) => {
+  const x = Math.min(1, Math.max(0, t))
+  return x * x * (3 - 2 * x)
+}
 
 /** A smooth curve through points sorted by falling `y`. */
 function curve(points: [y: number, value: number][], y: number): number {
@@ -184,6 +230,33 @@ const band: Surface = (u, v) => {
   return [x, y, HOOP.deep * pad * Math.sin(v * TAU)]
 }
 
+/** Where a point of the mitten is, measured like the cup. */
+const aroundCup = ([turn, off, out]: Bend): Point => {
+  const angle = (turn * Math.PI) / 180
+  return [out, DOME[1] * off * Math.cos(angle), DOME[2] * off * Math.sin(angle)]
+}
+const mitten = MITTEN.map(aroundCup)
+const [thumbFrom, thumbVia, thumbTo] = HOLD.through.map(aroundCup)
+/** From where the thumb holds on to where it lies beside the fingers. */
+const tucked = add(mitten[1], thumbVia, -1)
+const thumbMiddle = (u: number) =>
+  add(
+    add(add([0, 0, 0], thumbFrom, (1 - u) ** 2), thumbVia, 2 * u * (1 - u)),
+    thumbTo,
+    u * u
+  )
+const thumb: Surface = (u, v) => {
+  const way = unitOf(add(thumbMiddle(u + 0.01), thumbMiddle(u - 0.01), -1))
+  const side = unitOf([0, -way[2], way[1]])
+  const over = crossed(way, side)
+  const round = HOLD.thick * Math.sqrt(Math.max(0, 1 - Math.max(0, (u - 0.65) / 0.35) ** 2))
+  return add(
+    add(thumbMiddle(u), side, round * Math.cos(v * TAU)),
+    over,
+    round * Math.sin(v * TAU)
+  )
+}
+
 function across(surface: Surface, u: number, v: number): Point {
   const step = 0.004
   const at = surface(u, v)
@@ -215,8 +288,48 @@ function move(m: number[], [x, y, z]: Point): Point {
   ]
 }
 
-function add(a: Point, b: Point): Point {
-  return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+function add(a: Point, b: Point, share = 1): Point {
+  return [a[0] + b[0] * share, a[1] + b[1] * share, a[2] + b[2] * share]
+}
+
+function dot(a: Point, b: Point) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+function unitOf(a: Point): Point {
+  const size = Math.hypot(...a) || 1
+  return [a[0] / size, a[1] / size, a[2] / size]
+}
+
+function crossed(a: Point, b: Point): Point {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+/** Where the elbow has to be for the arm to reach from the shoulder to the wrist, bent towards
+ * `pole`. */
+function elbowOf(shoulder: Point, wrist: Point, pole: Point): Point {
+  const gap = add(wrist, shoulder, -1)
+  const way = unitOf(gap)
+  const far = Math.min(UPPER + LOWER - 0.001, Math.max(LOWER - UPPER + 0.02, Math.hypot(...gap)))
+  const along = (UPPER ** 2 - LOWER ** 2 + far ** 2) / (2 * far)
+  const out = unitOf(add(pole, way, -dot(pole, way)))
+  return add(add(shoulder, way, along), out, Math.sqrt(Math.max(0, UPPER ** 2 - along ** 2)))
+}
+
+/** A soft line through all of `points`, at `t` from 0 to 1. */
+function through(points: number[][], t: number): number[] {
+  const at = Math.min(points.length - 1.0001, Math.max(0, t * (points.length - 1)))
+  const i = Math.floor(at)
+  const f = at - i
+  const [b, c] = [points[i], points[i + 1]]
+  const [a, d] = [points[i - 1] ?? b, points[i + 2] ?? c]
+  return b.map(
+    (_, k) =>
+      b[k] +
+      0.5 *
+        f *
+        (c[k] - a[k] + f * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k] + f * (3 * (b[k] - c[k]) + d[k] - a[k])))
+  )
 }
 
 export class Listener extends Sand {
@@ -251,6 +364,8 @@ export class Listener extends Sand {
   private glad = 100
   /** Seconds since it last heard something it might know. */
   private doubt = 100
+  /** Seconds since it noticed a second song. */
+  private second = 100
   private posture: Posture = { ...POSTURES.listening }
   private swing: Posture = { ...POSTURES.listening }
   /** The figure on each cup, as text. */
@@ -260,12 +375,23 @@ export class Listener extends Sand {
   /** How much sound is arriving, 0 to 1. */
   private open = 0
   private near = new Float32Array(0)
+  /** The same for the arm alone, which lies in front of whatever it passes. */
+  private over = new Float32Array(0)
+  /** How far the arm has come up, 0 to 1 and a little past, and how fast it is moving. */
+  private raised = 0
+  private raising = 0
+  private pull = 0
+  /** The middle of the arm at evenly spaced joints, how thick it is there, and which way is
+   * along it. */
+  private limb = new Float32Array(JOINTS * 7)
   /** Where each grain is heading, and how far forward. */
   private aimX: Float32Array
   private aimY: Float32Array
   private depth: Float32Array
 
-  constructor(canvas: HTMLCanvasElement, grains: number, still: boolean) {
+  /** With `arm`, it can lift a hand to its headphones, which takes some more sand. */
+  constructor(canvas: HTMLCanvasElement, most: number, still: boolean, arm = false) {
+    const grains = arm ? Math.round(1.2 * most) : most
     super(canvas, grains, still)
     this.count = grains
     this.part = new Uint8Array(grains)
@@ -286,8 +412,8 @@ export class Listener extends Sand {
     }
 
     let next = 0
-    const cover = (share: number, part: number, surface: Surface) => {
-      const end = Math.min(grains, next + Math.round(share * grains))
+    const cover = (share: number, part: number, surface: Surface, inside?: Surface) => {
+      const end = Math.min(grains, next + Math.round(share * most))
       // The largest patch, so that grains can be spread evenly over the surface.
       let largest = 0
       for (let i = 0; i < 400; i++) {
@@ -300,8 +426,9 @@ export class Listener extends Sand {
         const size = Math.hypot(...normal)
         if (size < 1e-9 || Math.random() * largest > size) continue
         const at = surface(u, v)
-        const middle: Point =
-          part === BAND
+        const middle: Point = inside
+          ? inside(u, v)
+          : part === BAND
             ? hoop(Math.atan2((at[1] - 0.48) / HOOP.tall, at[0] / HOOP.wide))
             : part >= SHELL
               ? [0, 0, 0]
@@ -331,7 +458,7 @@ export class Listener extends Sand {
     for (const side of [0, 1]) {
       cover(0.06, PAD + side, cushion)
       cover(0.02, SHELL + side, shell)
-      const seam = Math.min(grains, next + Math.round(0.014 * grains))
+      const seam = Math.min(most, next + Math.round(0.014 * most))
       for (; next < seam; next++) {
         const turn = Math.random() * TAU
         this.part[next] = SHELL + side
@@ -339,18 +466,26 @@ export class Listener extends Sand {
         this.facing.set([0.2, 0.98 * Math.cos(turn), 0.98 * Math.sin(turn)], next * 3)
       }
       // The figure says where on the shell these lie.
-      const end = Math.min(grains, next + Math.round(0.054 * grains))
+      const end = Math.min(most, next + Math.round(0.054 * most))
       for (; next < end; next++) this.part[next] = FACE + side
     }
     this.sprinkle([HOUSE_FIGURE, HOUSE_FIGURE])
     // For sound, the place is which ear, the angle, and which arc.
-    for (; next < grains; next++) {
+    for (; next < most; next++) {
       this.part[next] = SOUND
       this.place.set(
         [next % 2 ? 1 : -1, (Math.random() - 0.5) * 1.5, Math.floor(Math.random() * ARCS)],
         next * 3
       )
       this.fromEar[next] = (Math.random() - 0.5) * 0.02
+    }
+    if (!arm) return
+    cover(0.025, THUMB, thumb, thumbMiddle)
+    // For the arm, the place is how far along it is and at which angle around it.
+    for (; next < grains; next++) {
+      this.part[next] = ARM
+      // The hand gets more of them than the sleeve.
+      this.place.set([Math.random() ** 0.8, Math.random() * TAU, 0], next * 3)
     }
   }
 
@@ -381,6 +516,14 @@ export class Listener extends Sand {
     if (this.still) return
     if (this.mood === "sure") this.glad = 0
     else if (this.mood === "unsure") this.doubt = 0
+    this.wake()
+  }
+
+  /** Another song comes through under the one it knows: it starts, turns that cup to the front and
+   * presses it to its ear. The other song's sound then rings out from there. */
+  notice() {
+    if (this.still) return
+    this.second = 0
     this.wake()
   }
 
@@ -425,7 +568,7 @@ export class Listener extends Sand {
   }
 
   protected busy() {
-    return !this.resting || this.open > 0.01 || this.glad < 2 || this.doubt < 2
+    return !this.resting || this.open > 0.01 || this.glad < 2 || this.doubt < 2 || this.second < 3
   }
 
   protected settle() {
@@ -454,6 +597,7 @@ export class Listener extends Sand {
     this.clock += time / 60
     this.glad += time / 60
     this.doubt += time / 60
+    this.second += time / 60
     this.pose(time)
   }
 
@@ -495,6 +639,65 @@ export class Listener extends Sand {
     return { m: times(turn, times(rolled, own)), at: add(move(turn, at), jut) }
   }
 
+  /** Brings the arm up for as long as a cup is pressed to an ear, and down again. */
+  private reachFor(ears: number, lean: number, time: number) {
+    const wanted = lean > 0.3 || ears > 0.05 ? 1 : 0
+    if (this.still) return (this.raised = this.mood === "unsure" ? 1 : 0)
+    const seconds = Math.min(0.05, time / 60)
+    const step = seconds / PULL
+    this.pull = Math.min(1, Math.max(0, this.pull + (wanted ? step : -step)))
+    this.raising +=
+      (EAGER * EAGER * (smooth(this.pull) - this.raised) - 2 * SETTLED * EAGER * this.raising) * seconds
+    this.raised = Math.max(0, this.raised + this.raising * seconds)
+    if (!this.pull && this.raised < 0.004) this.raised = this.raising = 0
+    return this.raised
+  }
+
+  /** Lays out the arm: from the shoulder, which comes up a little, over the elbow to a hand on
+   * its way to the cup. */
+  private bend(cup: Frame, lift: number, shoulder: Point) {
+    const swing = Math.sin(Math.min(1, lift) * Math.PI)
+    // It passes in front of the chest, as a hand does.
+    const away: Point = [0.14 * swing, -REACH * (1 - lift), 0.22 * swing]
+    // Hanging down, it is no more than the side of the body.
+    const full = 0.4 + 0.6 * smooth(lift / 0.35)
+    const hold = add(cup.at, away)
+    const [wrist, ...rest] = mitten.map((at) => add(move(cup.m, at), hold))
+    const pole = add([0.5, 0, -1], add(ELBOW, [0.5, 0, -1], -1), smooth(lift * 1.3))
+    const elbow = elbowOf(shoulder, wrist, pole)
+    const points = [add(shoulder, [-0.12, -0.02, -0.02]), shoulder, elbow, wrist, ...rest].map((at, k) => [
+      ...at,
+      THICK[k] * full,
+    ])
+    // Evenly spaced, so that its sand is too.
+    const fine = Array.from({ length: 97 }, (_, k) => through(points, k / 96))
+    const run = [0]
+    for (let k = 1; k < fine.length; k++) {
+      const [a, b] = [fine[k - 1], fine[k]]
+      run.push(run[k - 1] + Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]))
+    }
+    const { limb } = this
+    for (let n = 0, k = 1; n < JOINTS; n++) {
+      const wanted = (run[96] * n) / (JOINTS - 1)
+      while (k < 96 && run[k] < wanted) k++
+      const [a, b] = [fine[k - 1], fine[k]]
+      const share = Math.min(1, (wanted - run[k - 1]) / (run[k] - run[k - 1] || 1))
+      const way = unitOf([b[0] - a[0], b[1] - a[1], b[2] - a[2]])
+      limb.set([...a.map((from, i) => from + (b[i] - from) * share), ...way], n * 7)
+    }
+    return { m: cup.m, at: hold, long: run[96] }
+  }
+
+  /** Whether a point lies inside the arm. */
+  private inArm(px: number, py: number, pz: number, until = JOINTS) {
+    const { limb } = this
+    for (let k = 0; k < until * 7; k += 7) {
+      const [dx, dy, dz] = [px - limb[k], py - limb[k + 1], pz - limb[k + 2]]
+      if (dx * dx + dy * dy + dz * dz < limb[k + 3] * limb[k + 3] * 0.94) return true
+    }
+    return false
+  }
+
   /** One frame of the person. */
   private pose(time: number) {
     const { part, place, facing, fromEar, chance, x, y, still } = this
@@ -518,14 +721,19 @@ export class Listener extends Sand {
     this.hit = (within < DOWN ? within / DOWN : (1 - (within - DOWN) / (1 - DOWN)) ** 2) * this.keen
     // Much further, and the chin would go through the chest.
     const strength = Math.min(1.5, sandStrength())
-    const { glad, doubt } = this
+    const { glad, doubt, second } = this
     const { proud, lean, off } = this.stand(time)
     const nod = Math.min(1.6, this.hit * strength * (1 + 0.45 * proud - 0.45 * lean - 0.3 * off))
-    const bump = (from: number) =>
-      doubt > from && doubt < from + 0.5 ? Math.sin(((doubt - from) / 0.5) * Math.PI) ** 2 : 0
-    const press = 0.35 * lean + 0.9 * bump(0.35) + 0.9 * bump(0.95)
+    const bump = (from: number, since = doubt) =>
+      since > from && since < from + 0.5 ? Math.sin(((since - from) / 0.5) * Math.PI) ** 2 : 0
+    // Taken aback at first, then all ears.
+    const start = second < 0.3 ? Math.sin((second / 0.3) * Math.PI) : 0
+    const ears = smooth((second - 0.15) / 0.35) * (1 - smooth((second - 2) / 0.7))
+    const lift = this.reachFor(ears, lean, time)
+    const press =
+      0.35 * lean + 0.9 * bump(0.35) + 0.9 * bump(0.95) + ears * (0.55 + 0.6 * bump(0.9, second))
     const up = Math.min(1, glad / 0.16) * Math.max(0, Math.min(1, (1.7 - glad) / 0.8))
-    const calm = 1 - 0.75 * up
+    const calm = (1 - 0.75 * up) * (1 - 0.8 * ears)
     // There and back, waiting a little at either end.
     const swing = ({ far, beats }: typeof TURNS) =>
       still
@@ -535,12 +743,11 @@ export class Listener extends Sand {
           Math.sin(1.25 * Math.sin((this.even / beats) * TAU))
     const lively = (0.45 * roam + 0.55 * this.keen) * calm * (1 - 0.6 * lean) * (1 - 0.75 * off)
     const sway = swing(TILTS) * lively * strength
-    const yaw =
-      FURTHEST *
-      Math.tanh((this.yaw + swing(TURNS) * lively + REST * (still ? 1 : 1 - roam)) / FURTHEST)
-    const tilt = sway - 0.24 * lean - 0.03 * press + 0.06 * off
+    const towards = this.yaw + swing(TURNS) * lively + REST * (still ? 1 : 1 - roam) + 0.3 * start
+    const yaw = FURTHEST * Math.tanh((towards + (REST - towards) * Math.max(ears, 0.8 * lift)) / FURTHEST)
+    const tilt = sway - 0.24 * lean - 0.03 * press + 0.06 * off - 0.2 * ears
     const pitch =
-      BOW + this.pitch - 0.05 * this.keen + 0.42 * nod * calm - 0.4 * up - 0.12 * proud + 0.09 * off
+      BOW + this.pitch - 0.05 * this.keen + 0.42 * nod * calm - 0.4 * up - 0.12 * proud + 0.09 * off + 0.1 * ears - 0.16 * start
     const drop = -0.095 * nod * calm + 0.075 * up + 0.025 * proud - 0.03 * off
 
     const turn = (share: number) => {
@@ -599,25 +806,49 @@ export class Listener extends Sand {
       }
     })
 
+    // A plain loop: this runs for most grains of every frame.
+    const behindCup = (sx: number, sy: number, z: number) => {
+      for (let side = 0; side < 2; side++) {
+        const egg = eggs[side]
+        const dx = (sx - egg.x) / across / egg.scale
+        if (dx > 0.25 || dx < -0.25) continue
+        const dy = (egg.y - sy) / unit / egg.scale
+        const out = egg.xx * dx * dx + 2 * egg.xy * dx * dy + egg.yy * dy * dy
+        if (out >= 1) continue
+        if (z < egg.z + egg.forX * dx + egg.forY * dy + egg.bulge * Math.sqrt(1 - out)) return true
+      }
+      return false
+    }
+
     // What is in front, on a coarse grid, so that the chin hides the neck.
     const cell = Math.max(4, Math.round(Math.min(width, height) * 0.02))
     const columns = Math.ceil(width / cell) + 1
     const rows = Math.ceil(height / cell) + 1
     if (this.near.length !== columns * rows) this.near = new Float32Array(columns * rows)
     this.near.fill(-9)
+    if (this.over.length !== this.near.length) this.over = new Float32Array(this.near.length)
+    this.over.fill(-9)
 
     const loose = 0.6 * this.hit * (1 - proud) + 0.2 * lean + 0.35 * off
     const jitter = still ? 0 : 0.035 * Math.max(0, loose) * strength
     const { aimX, aimY, depth } = this
+    const chest = frames[BODY]
+    const shrug = SHRUG * Math.min(1, lift)
+    const hold = lift > 0 ? this.bend(cups[1], lift, add(SHOULDER, [0, shrug, 0])) : null
     const gather = Math.min(1, this.since / 70)
+    const cellOf = (i: number) =>
+      Math.max(0, Math.min(rows - 1, ((aimY[i] * height) / cell) | 0)) * columns +
+      Math.max(0, Math.min(columns - 1, ((aimX[i] * width) / cell) | 0))
     for (let i = 0; i < this.count; i++) {
       const kind = part[i]
       const j = i * 3
+      if (kind >= ARM) break
       if (kind === SOUND) {
         const along = (this.beat + place[j + 2]) / ARCS
         // Sound comes in on the beat; a find sends the same arcs out again.
-        const out = glad * 0.95 - place[j + 2] * 0.2
-        const cheering = glad < 1.5
+        const rung = place[j] > 0 && second < 2.4 ? Math.min(glad, second - 0.8) : glad
+        const out = rung * 0.95 - place[j + 2] * 0.2
+        const cheering = rung < 1.5
         const progress = cheering ? Math.min(1, Math.max(0, out)) : along - Math.floor(along)
         const radius = (cheering ? 0.24 + 0.52 * progress : 0.64 - 0.38 * progress) + fromEar[i]
         const ear = cups[place[j] < 0 ? 0 : 1].at
@@ -650,35 +881,27 @@ export class Listener extends Sand {
       const pz = place[j + 2] + facing[j + 2] * wave * 0.03
       const z = middle[2] + m[6] * px + m[7] * py + m[8] * pz
       const scale = 3.4 / (3.4 - z)
-      aimX[i] = centreX + (middle[0] + m[0] * px + m[1] * py + m[2] * pz) * scale * across
-      const lift = kind === BODY ? drop * 0.55 : drop
-      aimY[i] =
-        base - ((middle[1] + m[3] * px + m[4] * py + m[5] * pz + PIVOT) * scale + lift) * unit
+      const wx = middle[0] + m[0] * px + m[1] * py + m[2] * pz
+      let wy = middle[1] + m[3] * px + m[4] * py + m[5] * pz
+      if (kind === BODY && shrug) wy += shrug * smooth((px - 0.1) / 0.35)
+      aimX[i] = centreX + wx * scale * across
+      const fall = kind === BODY ? drop * 0.55 : drop
+      aimY[i] = base - ((wy + PIVOT) * scale + fall) * unit
       depth[i] = z
+      // The arm and the shoulder are one shape.
+      if (hold && kind === BODY && px > 0.3 && this.inArm(wx, wy, z, JOINTS / 2)) {
+        shown[i] = 0
+        continue
+      }
 
       const nz = m[6] * facing[j] + m[7] * facing[j + 1] + m[8] * facing[j + 2]
       if (nz < -0.02) {
         shown[i] = 0
         continue
       }
-      if (kind < PAD) {
-        // A plain loop: this runs for most grains of every frame.
-        let hidden = false
-        for (let side = 0; side < 2; side++) {
-          const egg = eggs[side]
-          const dx = (aimX[i] - egg.x) / across / egg.scale
-          if (dx > 0.25 || dx < -0.25) continue
-          const dy = (egg.y - aimY[i]) / unit / egg.scale
-          const out = egg.xx * dx * dx + 2 * egg.xy * dx * dy + egg.yy * dy * dy
-          if (out >= 1) continue
-          if (z < egg.z + egg.forX * dx + egg.forY * dy + egg.bulge * Math.sqrt(1 - out)) {
-            hidden = true
-          }
-        }
-        if (hidden) {
-          shown[i] = 0
-          continue
-        }
+      if (kind < PAD && behindCup(aimX[i], aimY[i], z)) {
+        shown[i] = 0
+        continue
       }
       if (kind < SHELL && kind >= PAD && m[6] > 0.02) {
         // The shell hides the cushion behind it.
@@ -716,20 +939,95 @@ export class Listener extends Sand {
       // The shoulders thin out downwards, into whatever sand lies behind.
       const fade = kind === BODY ? Math.min(1, Math.max(0, (place[j + 1] + 0.6) / 0.34)) : 1
       shown[i] = chance[i] < shade * fade ? 1 : 0
-      const at =
-        Math.max(0, Math.min(rows - 1, ((aimY[i] * height) / cell) | 0)) * columns +
-        Math.max(0, Math.min(columns - 1, ((aimX[i] * width) / cell) | 0))
+      const at = cellOf(i)
       if (z > this.near[at]) this.near[at] = z
+    }
+
+    if (hold) {
+      const { limb } = this
+      const { m: own, at: mid } = chest
+      const grip = smooth((lift - 0.6) / 0.4)
+      for (let i = this.count - 1; part[i] >= ARM; i--) {
+        const j = i * 3
+        let at: Point
+        let to: Point
+        let along = 1
+        if (part[i] === THUMB) {
+          // Beside the fingers until the hand closes on the cup.
+          const own: Point = [place[j], place[j + 1], place[j + 2]]
+          at = add(move(hold.m, add(own, tucked, 1 - grip)), hold.at)
+          to = move(hold.m, [facing[j], facing[j + 1], facing[j + 2]])
+          if (this.inArm(at[0], at[1], at[2])) {
+            shown[i] = 0
+            continue
+          }
+        } else {
+          along = place[j]
+          const spot = along * (JOINTS - 1)
+          const k = Math.min(JOINTS - 2, spot | 0) * 7
+          const f = spot - k / 7
+          const of = (n: number) => limb[k + n] + (limb[k + 7 + n] - limb[k + n]) * f
+          const way = unitOf([of(4), of(5), of(6)])
+          const side = unitOf([way[1], -way[0], 0])
+          const front = crossed(side, way)
+          // The tips are as round as a ball.
+          const thick = of(3)
+          const tip = Math.max(0, 1 - ((1 - along) * hold.long) / thick)
+          const round = Math.sqrt(1 - tip * tip)
+          const turn = place[j + 1]
+          to = add(
+            add(add([0, 0, 0], side, round * Math.cos(turn)), front, round * Math.sin(turn)),
+            way,
+            tip
+          )
+          at = add([of(0), of(1), of(2)], to, thick)
+          // What lies inside the body doesn't show, so that the two are one shape.
+          if (along < 0.6) {
+            const [dx, dy, dz] = [at[0] - mid[0], at[1] - mid[1] - shrug, at[2] - mid[2]]
+            const bx = own[0] * dx + own[3] * dy + own[6] * dz
+            const by = own[1] * dx + own[4] * dy + own[7] * dz
+            const bz = own[2] * dx + own[5] * dy + own[8] * dz
+            if (by < 0.02 && (bx / curve(WIDTH, by)) ** 2 + (bz / curve(DEPTH, by)) ** 2 < 0.97) {
+              shown[i] = 0
+              continue
+            }
+          }
+        }
+        const scale = 3.4 / (3.4 - at[2])
+        const fall = drop * (0.55 + 0.45 * smooth(along * 1.6))
+        aimX[i] = centreX + at[0] * scale * across
+        aimY[i] = base - ((at[1] + PIVOT) * scale + fall) * unit
+        depth[i] = at[2]
+        if (to[2] < -0.02 || behindCup(aimX[i], aimY[i], at[2])) {
+          shown[i] = 0
+          continue
+        }
+        // Shaded like the head, and fading out below like the shoulders.
+        const side = Math.max(0, 0.75 * to[0] - 0.35 * to[1])
+        const shade = 0.1 + 1.25 * (1 - to[2]) ** 2 + 0.4 * side * side
+        const fade = Math.min(1, Math.max(0, (at[1] + PIVOT + 0.6) / 0.2))
+        shown[i] = chance[i] < shade * fade ? 1 : 0
+        const cellNow = cellOf(i)
+        if (at[2] > this.over[cellNow]) this.over[cellNow] = at[2]
+      }
+    } else {
+      // Its sand waits below the plate.
+      for (let i = this.count - 1; part[i] >= ARM; i--) {
+        shown[i] = 0
+        x[i] = aimX[i] = centreX + 0.6 * across
+        y[i] = aimY[i] = 1.02
+      }
     }
 
     const finger = this.pointer
     const pull = gather * gather
     for (let i = 0; i < this.count; i++) {
-      if (part[i] !== SOUND && shown[i]) {
-        const at =
-          Math.max(0, Math.min(rows - 1, ((aimY[i] * height) / cell) | 0)) * columns +
-          Math.max(0, Math.min(columns - 1, ((aimX[i] * width) / cell) | 0))
-        if (depth[i] < this.near[at] - 0.15) shown[i] = 0
+      if (shown[i]) {
+        const at = cellOf(i)
+        const arm = this.over[at]
+        // Sound stops at the arm, wherever that is.
+        if (part[i] === SOUND ? arm > -9 : depth[i] < this.near[at] - 0.15) shown[i] = 0
+        else if (depth[i] < arm - (part[i] < ARM ? 0.04 : 0.13)) shown[i] = 0
       }
       if (still || (part[i] === SOUND && gather === 1)) {
         x[i] = aimX[i]
@@ -738,7 +1036,7 @@ export class Listener extends Sand {
       }
       // Every grain follows at its own pace, which is what makes it look like sand.
       // The cups keep up better, so that their figures stay clear in a turn.
-      const least = part[i] >= PAD ? 0.2 : 0.12
+      const least = part[i] >= ARM ? 0.35 : part[i] >= PAD ? 0.2 : 0.12
       const follow = 1 - Math.exp(-(least + 0.3 * chance[i]) * pull * time)
       x[i] += (aimX[i] - x[i]) * follow + (Math.random() - 0.5) * 0.0011
       y[i] += (aimY[i] - y[i]) * follow + (Math.random() - 0.5) * 0.0011

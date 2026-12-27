@@ -493,7 +493,11 @@ This takes about 10 minutes. It prints how often the right song is found, and wr
 
 ## Mix Scanning
 
-`POST /query/mix` lists every catalogue song heard in a long clip. To develop it, build
+`POST /query/mix` lists every catalogue song heard in a long clip. Two that play at once for
+12 seconds or more are also listed in `layers`, with the `track_id` of the one that gives the
+`beat` and the one whose `voice` is heard over it. Either is `null` if it isn't clear.
+
+To develop it, build
 mixes with known answers from the development songs (`python -m scripts.shortlist_devset`),
 then score the scan:
 

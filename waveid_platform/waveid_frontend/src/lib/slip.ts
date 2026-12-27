@@ -1,5 +1,6 @@
 import type { MixResponse, QueryResponse } from "@/lib/api"
 import { count, formatDuration } from "@/lib/format"
+import { mixWords, pairsIn } from "@/lib/pairs"
 import type { NamedSong, NameSong } from "@/lib/songs"
 import { headline, moments, pitchChange, speedChange, startTimes } from "@/lib/verdict"
 
@@ -91,6 +92,9 @@ export function makeSlip({
       id: s.track_id,
     }))
     slip.verdict = `${count(new Set(slip.songs.map((s) => s.id)).size, "song")} found`
+    slip.notes.push(
+      ...pairsIn(scan).map((pair) => mixWords(pair, (s) => nameSong(s.track_id, s.filename).name))
+    )
     if (slip.songs.some((s) => s.level === "low")) {
       slip.notes.push("Low confidence means it may be chance.")
     }

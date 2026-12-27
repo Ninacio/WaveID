@@ -1,5 +1,6 @@
 import type { MixResponse, QueryResponse } from "@/lib/api"
 import { count, formatDuration } from "@/lib/format"
+import { mixWords, pairsIn } from "@/lib/pairs"
 import type { NameSong } from "@/lib/songs"
 import { headline, startTimes } from "@/lib/verdict"
 
@@ -62,6 +63,7 @@ export function resultText(
       )
     )
   }
+  if (scan) lines.push(...pairsIn(scan).map((pair) => mixWords(pair, called)))
   if (scan && !scan.done && scan.heard > 0) {
     lines.push(`Only the first ${formatDuration(scan.heard)} had been scanned.`)
   }

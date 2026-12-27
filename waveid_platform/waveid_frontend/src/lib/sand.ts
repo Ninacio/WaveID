@@ -4,6 +4,12 @@ import { sandStrength } from "@/lib/preferences"
 /** Seconds a plate keeps moving once nothing disturbs it. */
 const REST_AFTER = 4
 
+/** Six hex digits as a pixel. */
+function inkOf(color: string) {
+  const hex = parseInt(color.slice(1), 16)
+  return 0xff000000 | ((hex & 255) << 16) | (hex & 0xff00) | (hex >> 16)
+}
+
 /** Loose sand on a plate. Every grain walks to the nearest line of the figure;
  * shaking the plate or dragging across it knocks the grains away again. */
 export class Sand {
@@ -13,6 +19,9 @@ export class Sand {
   level: (() => number) | null = null
   /** Six hex digits. */
   color = "#000000"
+
+  /** Another colour, right of `left` and below `top`, in shares of the plate. */
+  beside: { color: string; left: number; top: number } | null = null
 
   /** Something else moves it on, with `advance`, and draws it. */
   driven = false
@@ -222,16 +231,20 @@ export class Sand {
       this.sharpest < 1 ? 1 : 2,
       Math.round(Math.min(window.devicePixelRatio || 1, this.sharpest) * 1.4)
     )
-    const hex = parseInt(this.color.slice(1), 16)
-    const ink = 0xff000000 | ((hex & 255) << 16) | (hex & 0xff00) | (hex >> 16)
+    const ink = inkOf(this.color)
+    const { beside } = this
+    const second = beside ? inkOf(beside.color) : ink
+    const seam = beside ? beside.left * width : Infinity
+    const from = beside ? beside.top * height : 0
     pixels.fill(0)
     for (let i = 0; i < this.x.length; i++) {
       if (shown && !shown[i]) continue
       const left = Math.min(width - size, (this.x[i] * width) | 0)
       const top = Math.min(height - size, (this.y[i] * height) | 0)
+      const own = left >= seam && top >= from ? second : ink
       for (let y = 0; y < size; y++) {
         const start = (top + y) * width + left
-        for (let x = 0; x < size; x++) pixels[start + x] = ink
+        for (let x = 0; x < size; x++) pixels[start + x] = own
       }
     }
     context.putImageData(this.image, 0, 0)

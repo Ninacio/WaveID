@@ -28,7 +28,8 @@ import { stretch } from "@/lib/stretch"
 
 /** Plays a clip while it is being checked, and goes over to the original whenever a song is
  * found, then back. All that time the clip plays on unheard, and the original has the clip's
- * tempo, so the two are at the same moment of the music whenever one takes over. */
+ * tempo, so the two are at the same moment of the music whenever one takes over. The last song
+ * of a check plays on for a while instead. */
 
 /** Where part of a clip lies in a catalogue track, all in seconds. */
 export interface Place {
@@ -50,6 +51,10 @@ export interface Found {
   places: () => Place[]
   /** Whether that is all of them. */
   whole: () => boolean
+  /** Whether the check is done. */
+  checked: () => boolean
+  /** Whether other songs are waiting to be heard. */
+  waiting: () => boolean
   /** How much higher the clip sounds than the track. */
   semitones: number
 }
@@ -71,6 +76,13 @@ const VOLUME = 0.75
 const LEAD = 1.6
 /** Seconds of the original. */
 const ORIGINAL = 8
+/** Seconds of the last song of a check, and to fade it out. It may run on past the clip. */
+const OUTRO = 30
+const OUTRO_FADE = 4
+/** The least it plays on once the check is done. */
+const AFTER = 14
+/** With a check done within this many seconds, a song plays on until it is. */
+const NEARLY = 20
 /** Within this many seconds, either change may wait for a better moment. */
 const CHOICE = 1.6
 /** The least of the original that is worth going over for. */
@@ -131,8 +143,11 @@ export class ListenAlong {
   private followed = 0
   private active = true
   private showing: { id: string; abort: AbortController; done: Promise<void> } | null = null
-  /** The original's time for a time in the clip, while it plays. */
-  private toTrack: ((clipTime: number) => number) | null = null
+  /** The original's time, while it plays. */
+  private toTrack: (() => number) | null = null
+  /** Whether it is the last song, which plays on by itself. */
+  private outro = false
+  private began = performance.now()
   private clock = 0
   private halt = 0
   private tunedAt = -1
@@ -230,20 +245,29 @@ export class ListenAlong {
     if (!active && !this.showing && this.state.on) this.stop(FADE_OUT)
   }
 
-  /** Plays the original of a song that was found. Resolves when it has been heard, or at
-   * once if nothing is playing. */
+  /** Whether the check will be done within so many seconds, at the speed it has gone so far. */
+  private doneWithin(seconds: number) {
+    const pace = (this.heard / (performance.now() - this.began)) * 1000
+    return pace > 0 && lengthOf(this.decks[0]) - this.heard < seconds * pace
+  }
+
+  /** Plays the original of a song that was found. Resolves when it has been heard, though
+   * the last one plays on, or at once if nothing is playing. */
   reveal(found: Found): Promise<void> {
-    if (!this.state.source) return Promise.resolve()
+    if (!this.state.on) return Promise.resolve()
     if (this.showing?.id === found.track_id) return this.showing.done
     this.showing?.abort.abort()
     const abort = new AbortController()
-    const done = this.show(found, abort.signal)
-      .catch(() => undefined)
-      .then(() => {
-        if (this.showing?.abort !== abort) return
-        this.showing = null
-        if (!this.active) this.stop(FADE_OUT)
-      })
+    const done = new Promise<void>((heard) => {
+      void this.show(found, abort.signal, heard)
+        .catch(() => undefined)
+        .then(() => {
+          heard()
+          if (this.showing?.abort !== abort) return
+          this.showing = null
+          if (!this.active) this.stop(FADE_OUT)
+        })
+    })
     this.showing = { id: found.track_id, abort, done }
     return done
   }
@@ -255,7 +279,12 @@ export class ListenAlong {
     return wait < 0 ? wait + lengthOf(deck) : wait
   }
 
-  private async show(found: Found, signal: AbortSignal) {
+  private async show(found: Found, signal: AbortSignal, heard: () => void) {
+    // A short clip can be named before its sound has begun.
+    while (!this.state.source) {
+      if (!this.state.on) return
+      await sleep(0.1, signal)
+    }
     const context = audioContext()
     const until = context.currentTime + PATIENCE
     while (
@@ -295,13 +324,17 @@ export class ListenAlong {
     let clip: AudioBuffer | undefined
     let clipStarts: Float32Array = new Float32Array()
     let moved: Promise<void> | undefined
-    const matched = await loadLanes(this.file, part, signal, ({ buffer }) => {
+    const late = found.checked() || this.doneWithin(2 * NEARLY)
+    const onClip = ({ buffer }: { buffer: AudioBuffer }) => {
       clip = buffer
       clipStarts = noteStarts(buffer.getChannelData(0), buffer.sampleRate)
       // The clip's version can be heard while the original is put in step with it.
       if (!near) moved = skip(buffer)
       moved?.catch(() => undefined)
-    })
+    }
+    // With a little over, for the time it takes to load.
+    const more = late ? Math.max(0, OUTRO + 10 - part.seconds) : 0
+    const matched = await loadLanes(this.file, part, signal, onClip, more)
     await moved
     signal.throwIfAborted()
     if (!clip) return
@@ -310,7 +343,8 @@ export class ListenAlong {
     const pitch = await pitchOf(clip, track, rate, found.semitones)
     // Playing it faster also makes it higher; the rest of the tempo has to leave the key alone.
     const slower = rate / pitch
-    const original = Math.abs(slower - 1) < 2e-4 ? track : await stretch(context, track, slower)
+    const { onward } = matched
+    const original = Math.abs(slower - 1) < 2e-4 ? onward : await stretch(context, onward, slower)
     await pageTurn()
     const trackStarts = noteStarts(track.getChannelData(0), track.sampleRate, rate)
 
@@ -353,31 +387,53 @@ export class ListenAlong {
     source.connect(gain).connect(audioOutput())
     source.start(over, Math.max(0, (over + ahead) * pitch))
     cross(deck.volume, gain, VOLUME * level, over, seam, sure)
-    let returned = false
+    /** When it is back with the clip, by the audio clock. */
+    let returnedAt = 0
     try {
       await sleep(over + seam / 2 - context.currentTime, signal)
-      this.toTrack = (clipTime) => start + (clipTime - from) * rate
+      this.toTrack = () => start + (context.currentTime + ahead) * rate
       this.set({ source: "original" })
       this.tick()
       await sleep(back - 0.15 - context.currentTime, signal)
-      // With nothing left to check, the original is what it ends on.
-      if (this.active) {
-        cross(gain, deck.volume, VOLUME, Math.max(context.currentTime, back), seam, sure)
-        returned = true
-        await sleep(back + seam / 2 - context.currentTime, signal)
+      const until = onward.duration / rate - ahead - OUTRO_FADE
+      const holds = !found.checked() && this.doneWithin(NEARLY)
+      while (
+        holds &&
+        !found.checked() &&
+        !found.waiting() &&
+        context.currentTime < until - 0.5
+      ) {
+        await sleep(0.2, signal)
+      }
+      if (found.checked() && !found.waiting()) {
+        // With nothing left to check, the original is what it ends on.
+        this.outro = true
+        heard()
+        const end = Math.max(enter + OUTRO - ahead, context.currentTime + AFTER) - OUTRO_FADE
+        await sleep(Math.min(end, until) - context.currentTime, signal)
+      } else {
+        // Held for longer, it has missed the note that would have hidden the change.
+        const held = context.currentTime > back
+        const change = held ? 1.5 : seam
+        returnedAt = Math.max(context.currentTime, back)
+        cross(gain, deck.volume, VOLUME, returnedAt, change, sure && !held)
+        returnedAt += change
+        await sleep(returnedAt - change / 2 - context.currentTime, signal)
       }
     } finally {
       this.toTrack = null
-      if (returned) {
-        source.stop(back + seam + 0.05)
+      this.outro = false
+      // Another song was found meanwhile, or another check has begun.
+      const goOn = this.state.on && !returnedAt && (signal.aborted || this.active)
+      if (returnedAt) {
+        source.stop(returnedAt + 0.05)
       } else {
-        const seconds = signal.aborted ? 0.3 : FADE_OUT
+        const seconds = signal.aborted ? 0.3 : OUTRO_FADE
         fade(gain, 0, seconds)
         source.stop(context.currentTime + seconds + 0.05)
-        // Another song was found meanwhile.
-        if (signal.aborted && this.state.on) fade(deck.volume, VOLUME, seconds)
+        if (goOn) fade(deck.volume, VOLUME, seconds)
       }
-      if (this.state.on && (returned || signal.aborted)) {
+      if (this.state.on && (returnedAt || goOn)) {
         this.set({ source: "clip" })
         this.tick()
       }
@@ -453,8 +509,10 @@ export class ListenAlong {
   private tick = () => {
     const currentTime = timeOf(this.decks[0])
     const duration = lengthOf(this.decks[0])
-    const time = this.toTrack ? this.toTrack(currentTime) : currentTime
+    const time = this.toTrack ? this.toTrack() : currentTime
     this.set({ time: Math.max(0, Math.floor(time)) })
+    // Unheard, the clip may have begun again.
+    if (this.outro) return
     // The original has the clip's tempo, so it goes for both.
     const part = Math.floor(currentTime / TEMPO_EVERY)
     if (part === this.tunedAt || !duration) return

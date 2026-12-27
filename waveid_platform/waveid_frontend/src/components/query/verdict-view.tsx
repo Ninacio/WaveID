@@ -11,10 +11,12 @@ import { count } from "@/lib/format"
 import { heardInMix, heardWith, moodFor } from "@/lib/heard"
 import type { Mood } from "@/lib/listener"
 import { useMixScan } from "@/lib/mix-scan"
-import { onPlate } from "@/lib/on-plate"
+import { groundBeside, onPlate } from "@/lib/on-plate"
+import { longest, mixWords, pairsIn } from "@/lib/pairs"
 import { matchPart, placesOf, withinTrack } from "@/lib/parts"
 import { useStillSand } from "@/lib/preferences"
 import { useClipTempo } from "@/lib/use-clip-tempo"
+import { useWide } from "@/lib/use-wide"
 import { useFinds } from "@/lib/use-finds"
 import { useListenAlong, useListening } from "@/lib/use-listen-along"
 import { resultText } from "@/lib/result-text"
@@ -22,7 +24,7 @@ import { MIX_SECONDS, SET_SECONDS } from "@/lib/scan-length"
 import { clipOutline, makeSlip, toBars } from "@/lib/slip"
 import { useSongNames } from "@/lib/songs"
 import { useTabIcon } from "@/lib/tab-icon"
-import { headline, reasons, startTimes } from "@/lib/verdict"
+import { formatTime, headline, reasons, startTimes } from "@/lib/verdict"
 import { Print } from "@/components/lab/print"
 import { SoundLines } from "@/components/lab/sound-lines"
 import { ComparePlayer, type Span } from "@/components/query/compare-player"
@@ -30,6 +32,7 @@ import { ListenButton } from "@/components/query/listen-button"
 import { MatchSlip } from "@/components/query/match-slip"
 import { MixSongs } from "@/components/query/mix-songs"
 import { SongHeadline } from "@/components/query/song-headline"
+import { SongPair } from "@/components/query/song-pair"
 import { Stage } from "@/components/query/stage"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -56,7 +59,11 @@ const LEVEL = {
 /** What the page says about a song the scan has just turned up. */
 const FIND = { high: "Found", medium: "Sounds like", low: "Might be" }
 
+/** And about one that plays with the song before it. */
+const MIXED = { high: "Mixed with", medium: "Probably mixed with", low: "Might be mixed with" }
+
 const NONE: MixSection[] = []
+const NOTHING = { sections: NONE }
 
 /** How long the sand tries one song's figure before the next. */
 const TRY_MS = 6000
@@ -155,7 +162,7 @@ export function VerdictView({
   }, [scanned, scan.isFetching])
   // The sound stays with the clip for a song that only might be there.
   const play = useCallback(
-    (found: MixSection) => {
+    (found: MixSection, more: () => boolean = () => false) => {
       if (!player || found.confidence_label === "low") return Promise.resolve()
       // The section grows for as long as the scan hears the song.
       const now = () =>
@@ -167,12 +174,27 @@ export function VerdictView({
         places: () => placesOf(now()),
         whole: () =>
           !scanning.current || (latest.current?.heard ?? 0) > now().query_end + PASSED_SECONDS,
+        checked: () => !scanning.current,
+        waiting: more,
         semitones: found.semitones,
       })
     },
     [player]
   )
-  const find = useFinds((noVerdict && scanned?.sections) || NONE, play)
+  const moment = useFinds((noVerdict && scanned) || NOTHING, play)
+  // The song in the headline: the one before stays while the listener notices another.
+  const find =
+    moment && (moment.step === "notice" ? (moment.pair?.songs[0] ?? null) : moment.song)
+  const pairs = useMemo(() => (scanned ? pairsIn(scanned) : []), [scanned])
+  // A clip of two songs mixed together ends on both.
+  const ending = isMix && songs === 2 ? longest(pairs) : null
+  let pair = moment ? null : ending
+  if (moment?.step === "both" && moment.pair) {
+    // Who gives the beat can become clear while they are shown.
+    const { songs } = moment.pair
+    const now = pairs.find((p) => p.songs.every((s) => songs.some((t) => t.track_id === s.track_id)))
+    pair = now ? { ...now, songs } : moment.pair
+  }
   const label = result?.confidence_label ?? "low"
   const level = LEVEL[label] ?? LEVEL.low
 
@@ -188,7 +210,7 @@ export function VerdictView({
 
   // A sure answer keeps its song's colour; the page is plain for anything less.
   const settled = !noVerdict && top && result?.confidence_label === "high" ? top : null
-  const coloured = find ?? settled
+  const coloured = pair?.songs[0] ?? find ?? settled
   // A long clip may hold other songs too, so its original waits for the whole scan.
   const final = scan.isFetching ? null : settled
   const part = scan.data?.sections.find((s) => s.track_id === final?.track_id)
@@ -208,11 +230,13 @@ export function VerdictView({
         track_id: final.track_id,
         places: () => [place],
         whole: () => true,
+        checked: () => true,
+        waiting: () => false,
         semitones: position.semitones,
       })
     }
   }, [player, play, final, part, duration])
-  const checking = listening || !!find
+  const checking = listening || !!moment
   const sounding = checking || scan.isFetching
   const heard = scanned?.heard ?? 0
   useEffect(() => {
@@ -238,18 +262,27 @@ export function VerdictView({
     return { part, spans }
   }, [top, duration])
   const ground = coloured ? groundFor(coloured.track_id) : null
-  const shown = find ?? (top && !noVerdict ? top : null)
+  const besideId = pair?.songs[1].track_id
+  const beside = useMemo(
+    () => (ground && besideId ? groundBeside(groundFor(besideId), ground) : null),
+    [ground, besideId]
+  )
+  const wide = useWide()
+  const shown = coloured ?? (top && !noVerdict ? top : null)
   // Its headphones show what the avatar hears: the song being tried, then the one found. A
   // weak match isn't an answer, so they keep the clip's own figure.
   const sections = scanned?.sections ?? NONE
   let worn = [file.name]
-  if (find) worn = heardWith(find, sections)
+  const both = pair ?? moment?.pair
+  if (both) worn = both.songs.map((s) => s.track_id)
+  else if (find) worn = [find.track_id]
   else if (listening) worn = [candidate]
   else if (isMix) worn = heardInMix(sections)
   else if (top && label !== "low") worn = part ? heardWith(part, sections) : [top.track_id]
   const [left, right = left] = worn
   let mood: Mood = "listening"
-  if (find) mood = moodFor([find])
+  if (pair) mood = moodFor(pair.songs)
+  else if (find) mood = moodFor([find])
   else if (isMix) mood = moodFor(sections)
   else if (!listening) mood = label === "low" ? "nothing" : moodFor([{ confidence_label: label }])
   const times = top ? startTimes(top) : []
@@ -313,11 +346,22 @@ export function VerdictView({
           </span>
           {result && (
             <div data-clear className="flex items-center gap-1">
-              <Button variant="ghost" size="sm" onClick={() => onCopy(words)}>
+              <Button
+                // Filled where it lies across both songs' colours.
+                variant={beside ? "secondary" : "ghost"}
+                size="sm"
+                onClick={() => onCopy(words)}
+              >
                 <Copy />
                 Copy result
               </Button>
-              <Button variant="secondary" size="sm" onClick={onReset}>
+              <Button
+                variant="secondary"
+                size="sm"
+                // It lies on the second song's side of the page.
+                style={wide ? onPlate(beside) : undefined}
+                onClick={onReset}
+              >
                 Check another clip
               </Button>
             </div>
@@ -329,9 +373,19 @@ export function VerdictView({
           <div className="grid grid-cols-1 items-center *:col-start-1 *:row-start-1">
             <div
               data-clear
-              className={cn("w-fit space-y-5 transition-opacity duration-200", find && "opacity-0")}
+              className={cn(
+                "w-fit space-y-5 transition-opacity duration-200",
+                moment && "opacity-0"
+              )}
             >
-              {named ? (
+              {ending ? (
+                <SongPair
+                  pair={pair && !moment ? pair : ending}
+                  nameOf={(s) => nameSong(s.track_id, s.filename)}
+                  spinning={!!playing || !!source}
+                  heading={heading}
+                />
+              ) : named ? (
                 <SongHeadline
                   id={named.track_id}
                   song={nameSong(named.track_id, named.filename)}
@@ -366,7 +420,12 @@ export function VerdictView({
                 </>
               )}
               <p className="max-w-[65ch] text-lg text-muted-foreground">
-                {isMix ? (
+                {ending ? (
+                  <>
+                    {mixWords(ending, (s) => nameSong(s.track_id, s.filename).name)} Both are heard
+                    from {formatTime(ending.from)} to {formatTime(ending.to)}.
+                  </>
+                ) : isMix ? (
                   songs === 1 ? (
                     "Part of your clip is a track in your catalogue."
                   ) : (
@@ -423,19 +482,41 @@ export function VerdictView({
             {/* The list below announces the same songs. */}
             {find && (
               <div
-                key={find.track_id}
+                key={pair ? "both" : find.track_id}
                 data-clear
                 className="swap-in relative w-fit max-w-full"
                 aria-hidden="true"
               >
-                <SongHeadline
-                  id={find.track_id}
-                  song={nameSong(find.track_id, find.filename)}
-                  word={FIND[find.confidence_label]}
-                  spinning={!!source}
-                  strikes={fresh}
-                  onSleeve={flies ? toSleeve : undefined}
-                />
+                {pair ? (
+                  <SongPair
+                    pair={pair}
+                    nameOf={(s) => nameSong(s.track_id, s.filename)}
+                    spinning={!!source}
+                  >
+                    <p className="max-w-[65ch] text-lg">
+                      {mixWords(pair, (s) => nameSong(s.track_id, s.filename).name)}
+                    </p>
+                  </SongPair>
+                ) : (
+                  <SongHeadline
+                    id={find.track_id}
+                    song={nameSong(find.track_id, find.filename)}
+                    word={
+                      moment?.step === "song" && moment.pair
+                        ? MIXED[find.confidence_label]
+                        : FIND[find.confidence_label]
+                    }
+                    spinning={!!source}
+                    strikes={fresh}
+                    onSleeve={flies ? toSleeve : undefined}
+                  >
+                    {moment?.step === "notice" && (
+                      <p className="swap-in text-xl font-medium">
+                        Something else is playing with it
+                      </p>
+                    )}
+                  </SongHeadline>
+                )}
               </div>
             )}
           </div>
@@ -444,25 +525,31 @@ export function VerdictView({
             source={avatar}
             figure={figureFor(trying ? candidate : (shown?.track_id ?? file.name))}
             ground={ground}
+            beside={beside}
             agitation={
-              find
-                ? LEVEL[find.confidence_label].loose * 0.7
-                : listening
-                  ? 0.6
-                  : isMix
-                    ? 0
-                    : top
-                      ? level.loose
-                      : 1
+              pair
+                ? moment
+                  ? 0.3
+                  : 0
+                : find
+                  ? LEVEL[find.confidence_label].loose * 0.7
+                  : listening
+                    ? 0.6
+                    : isMix
+                      ? 0
+                      : top
+                        ? level.loose
+                        : 1
             }
             bpm={bpm}
             resting={!checking && !playing && !source}
             mood={mood}
             cups={[figureFor(left), figureFor(right)]}
-            heard={coloured?.track_id ?? null}
+            heard={pair ? pair.songs.map((s) => s.track_id).join() : (coloured?.track_id ?? null)}
+            noticed={moment?.step === "notice" ? moment.song.track_id : null}
             level={playing || source ? audioLevel : null}
             follow={source && player ? player.beat : null}
-            band={!!result && !noVerdict}
+            band={!!result && (!noVerdict || (!!ending && !moment))}
             className="mx-auto h-80 w-full max-w-md md:h-112"
           >
             {(sounding || source) && <ListenButton player={player} />}
@@ -471,7 +558,7 @@ export function VerdictView({
       </div>
 
       {/* Clear of the edge where the colour ends. */}
-      {!noVerdict && <div className="h-8" />}
+      {(!noVerdict || ending) && <div className="h-8" />}
 
       <div
         className={cn(

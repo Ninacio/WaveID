@@ -180,6 +180,41 @@ In a real set where one song came out as four pieces, the voice fitted by 0.24-0
 way through and by 0.15 or less before and after, and the song is now one section. With 16 or
 30 s of another song put in the middle, it stays two.
 
+### Songs held in a loop
+
+A DJ often keeps a few seconds of one song going under another by starting them over. Each jump
+back breaks the straight line the scan looks for, so such a song was only listed for as long as
+it ran straight. `repeats` now follows every song that was found, in 6 s windows and in the range
+of the voice, for as long as its places are whole phrases (2 to 16 s) apart. It needs 8 windows.
+
+- In a real set, two such mixes were cut short or shown as one song after the other. Both now
+  show as songs that overlap. In a second set, four pieces of one song became one section. The
+  places in the new stretches moved on with the clip where they were checked.
+- It only extends songs that were found already. Allowed to start from faint matches, it would
+  have named wrong songs: in 6,567 tries of absent songs over a real set, 3 kept it up for 8
+  windows, because a clip that loops makes anything else seem to repeat too.
+- Six layered practice mixes gave no wrong section, and a third real set came out the same.
+- The page compares such a song over its longest stretch without a jump.
+
+### Whose beat, whose vocals
+
+When two sure songs play together for 12 s or more, `services/layers.py` compares up to five
+10 s windows of the clip with both originals. The bass (60-170 Hz) tells whose beat it is, and
+the held, wavering middle of the stereo image tells whose singing. `/query/mix` sends this as
+`layers`, with None for whatever isn't clear. It was scored on 180 mashups of known make-up, 36
+of each kind, from songs of the catalogue:
+
+| Mashup | Beat named | Vocals named | Wrong song |
+| --- | --- | --- | --- |
+| Beat over beat, or both songs whole (three kinds) | 0 of 108, as it should be | 0 | 0 |
+| Vocals over another song's beat | 36 of 36 | 15 of 36 | 0 |
+| Vocals over another whole song | 36 of 36 | 7 of 36 | 0 |
+| A whole song without its bass, over another | 35 of 36 | 5 of 36 | 0 |
+
+The vocals were taken out of finished songs, so the mashups are rougher than real ones. In a
+real set with one such overlap, both were named right in every stretch tried, also with the bass
+cut below 300 Hz to imitate a phone. In the last kind both songs may sing, and only one is named.
+
 Still open:
 
 - In the first recording one absent song was named "medium" from a single 6 s window, by the

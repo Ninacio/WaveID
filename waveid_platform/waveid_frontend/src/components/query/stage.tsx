@@ -14,6 +14,7 @@ import type { Figure, Ground } from "@/lib/chladni"
 import type { SandSource } from "@/lib/flying-sand"
 import { FOOT, Listener, plateSide, SPREAD, UNIT, type Mood } from "@/lib/listener"
 import { useStillSand } from "@/lib/preferences"
+import { useWide } from "@/lib/use-wide"
 import { useTheme } from "@/components/theme/theme-provider"
 import { cn } from "@/lib/utils"
 
@@ -41,12 +42,14 @@ function onPage(element: Element) {
 export function Stage({
   figure,
   ground,
+  beside = null,
   agitation,
   bpm,
   resting,
   mood,
   cups,
   heard,
+  noticed = null,
   level,
   follow = null,
   hero,
@@ -58,6 +61,8 @@ export function Stage({
   figure: Figure
   /** Colours the page; null leaves it as it is. */
   ground: Ground | null
+  /** The colours of a second song, on the avatar's right. The avatar stands on the seam. */
+  beside?: Ground | null
   /** How restless the sand is, 0 to 1. */
   agitation: number
   bpm: number | null
@@ -69,6 +74,8 @@ export function Stage({
   cups: [Figure, Figure]
   /** The avatar reacts whenever this becomes another song. */
   heard: string | null
+  /** It turns to its right cup whenever this becomes another song: one that plays under the first. */
+  noticed?: string | null
   /** How loud the sound playing is, 0 to 1. Without it the sand moves to the beat. */
   level: (() => number) | null
   /** How far through a beat that sound is, 0 to 1; null while it isn't clear. */
@@ -89,7 +96,9 @@ export function Stage({
   const floor = useRef<HTMLCanvasElement>(null)
   const avatar = useRef<Listener | null>(null)
   const sand = useRef<Backdrop | null>(null)
-  const [box, setBox] = useState({ x: 0, y: 0, bottom: 0 })
+  const wide = useWide()
+  const reaching = !!noticed || mood === "unsure"
+  const [box, setBox] = useState({ x: 0, y: 0, top: 0, bottom: 0, width: 1 })
 
   // The colour before this one stays underneath while the new one spreads.
   const colour = ground?.plate ?? "var(--background)"
@@ -101,7 +110,7 @@ export function Stage({
     // A larger avatar needs more sand to look as solid.
     const size = plateSide(face.current.clientWidth, face.current.clientHeight)
     const dense = Math.min(38000, Math.max(20000, 20000 * (size / 448) ** 1.6))
-    const listener = new Listener(face.current, Math.round(dense), still)
+    const listener = new Listener(face.current, Math.round(dense), still, true)
     const area = window.innerWidth * window.innerHeight
     const grains = Math.round(Math.min(30000, Math.max(9000, area / 34)))
     const backdrop = new Backdrop(floor.current, grains, still)
@@ -167,6 +176,14 @@ export function Stage({
         },
         { x: x - 0.62 * size, y: neck - 0.1 * size, width: 1.24 * size, height: size, oval: true },
       ]
+      if (reaching) {
+        // Room for the hand at its cup, and for the arm that comes up to it.
+        const [hand, arm] = [0.5 * size, 0.62 * size]
+        clearings.push(
+          { x: x + 0.27 * size, y: neck - 0.75 * size, width: hand, height: hand, oval: true },
+          { x: x + 0.4 * size, y: neck - 0.18 * size, width: arm, height: arm, oval: true }
+        )
+      }
       for (const element of top.querySelectorAll("[data-clear]")) {
         clearings.push(onPage(element))
         // A headline can change width without anything else moving.
@@ -175,10 +192,16 @@ export function Stage({
       }
       sand.current?.clear(clearings)
       const whole = onPage(top)
-      const next = { x, y: neck - 0.45 * size, bottom: whole.y + whole.height }
-      setBox((now) =>
-        now.x === next.x && now.y === next.y && now.bottom === next.bottom ? now : next
-      )
+      const next = {
+        x,
+        y: neck - 0.45 * size,
+        // Text above the avatar stays on one colour.
+        top: wide ? 0 : at.y,
+        bottom: whole.y + whole.height,
+        width: floor.current?.clientWidth || 1,
+      }
+      const keys = ["x", "y", "top", "bottom", "width"] as const
+      setBox((now) => (keys.every((key) => now[key] === next[key]) ? now : next))
     }
     const watched = new WeakSet<Element>()
     const resize = new ResizeObserver(measure)
@@ -193,12 +216,13 @@ export function Stage({
       resize.disconnect()
       change.disconnect()
     }
-  }, [hero, still])
+  }, [hero, still, wide, reaching])
 
   useEffect(() => {
     const ink = ground ? { avatar: ground.sand, sand: ground.sand } : INK[theme]
     if (avatar.current) {
       avatar.current.color = ink.avatar
+      avatar.current.beside = beside && { color: beside.sand, left: 0.5, top: 0 }
       avatar.current.bpm = bpm
       avatar.current.resting = resting
       avatar.current.follow = follow
@@ -207,6 +231,12 @@ export function Stage({
     }
     if (sand.current) {
       sand.current.color = ink.sand
+      const tall = floor.current?.clientHeight || 1
+      sand.current.beside = beside && {
+        color: beside.sand,
+        left: box.x / box.width,
+        top: box.top / tall,
+      }
       sand.current.agitation = agitation
       const pulse = avatar.current?.pulse ?? null
       // Music is loud nearly all the time, so its beat decides when the sand jumps.
@@ -214,7 +244,7 @@ export function Stage({
       sand.current.level = still ? null : (both ?? pulse)
       sand.current.wake()
     }
-  }, [ground, theme, bpm, resting, mood, agitation, level, follow, still])
+  }, [ground, beside, box, theme, bpm, resting, mood, agitation, level, follow, still])
 
   // Keyed by content: callers often build the figure while rendering.
   const shape = JSON.stringify(figure)
@@ -233,6 +263,9 @@ export function Stage({
     avatar.current?.react()
     sand.current?.burst((at.x + at.width / 2) / page.width, (at.y + at.height * 0.45) / page.height)
   }, [heard])
+  useEffect(() => {
+    if (noticed) avatar.current?.notice()
+  }, [noticed])
 
   useEffect(() => {
     if (still) return
@@ -301,6 +334,23 @@ export function Stage({
               } as React.CSSProperties
             }
           />
+          {beside && (
+            <span
+              className="absolute right-0 bottom-0 overflow-hidden"
+              style={{ left: box.x, top: box.top }}
+            >
+              <span
+                key={beside.plate}
+                className="plate-spread absolute inset-0"
+                style={
+                  {
+                    backgroundColor: beside.plate,
+                    "--from": `0px ${box.y - box.top}px`,
+                  } as React.CSSProperties
+                }
+              />
+            </span>
+          )}
         </div>,
         document.body
       )}

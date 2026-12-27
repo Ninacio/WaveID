@@ -95,6 +95,7 @@ from .services.identify import (
 )
 from .services.chromaprint_id import fpcalc_available
 from .services.integrity import damaged_tracks
+from .services.layers import Layers
 from .services.ranking import match_catalogue
 from .services.search import add_reference_embeddings
 from .services.search import remove_embeddings
@@ -300,6 +301,18 @@ class MixSection(BaseModel):
     parts: list[SteadyPart] = Field(default_factory=list)
 
 
+class MixLayer(BaseModel):
+    """Two songs that play at once."""
+
+    track_ids: list[str]
+    query_start: float
+    query_end: float
+    # The song that gives the beat, and the one whose singing is heard over it; None where
+    # that isn't clear.
+    beat: str | None = None
+    voice: str | None = None
+
+
 class MixProgress(BaseModel):
     """One line of the reply to ``POST /query/mix``."""
 
@@ -307,6 +320,7 @@ class MixProgress(BaseModel):
     sections: list[MixSection]
     heard: float  # seconds of the clip listened to so far
     done: bool
+    layers: list[MixLayer] = Field(default_factory=list)
     # How loud the clip is along its length, 0 to 1; only on the last line.
     outline: list[float] = Field(default_factory=list)
 
@@ -832,6 +846,8 @@ async def _scan_lines(request: Request, waveform: np.ndarray, sr: int):
     duration = float(waveform.size / sr)
     answers: list = []
     hits: list = []  # weak fits, which count if they line up
+    known: dict = {}  # windows compared while looking for repeated phrases
+    layers = Layers(waveform, sr)
     steps = mix.scan(waveform, sr, hits=hits)
 
     def step():
@@ -840,7 +856,7 @@ async def _scan_lines(request: Request, waveform: np.ndarray, sr: int):
 
     told = time.monotonic()
     # An empty line first, so the page has a reply to read from the start.
-    yield _mix_line([], 0.0, duration)
+    yield _mix_line([], [], 0.0, duration)
     # Windows are searched off the event loop, or uploads would crawl during a long scan.
     while (answer := await run_in_threadpool(step)) is not None:
         answers.append(answer)
@@ -849,11 +865,16 @@ async def _scan_lines(request: Request, waveform: np.ndarray, sr: int):
         if time.monotonic() - told >= _PROGRESS_SECONDS:
             told = time.monotonic()
             found = mix.add_weak(mix.merge_overlaps(mix.join(answers)), hits)
-            yield _mix_line(_mix_sections(found, answers, hits), answer[1], duration)
-    with _catalogue_lock:
-        found = mix.sections(answers, waveform, sr, hits)
+            heard = waveform[: int(answer[1] * sr)]
+            found, there = await run_in_threadpool(mix.with_repeats, found, hits, heard, sr, known)
+            found = mix.with_parts(found, answers, there)
+            together = await run_in_threadpool(layers.of, found)
+            yield _mix_line(_mix_sections(found, answers), together, answer[1], duration)
+    found = await run_in_threadpool(mix.sections, answers, waveform, sr, hits, known)
+    found = mix.with_parts(found, answers, hits)
+    together = await run_in_threadpool(layers.of, found)
     outline = await run_in_threadpool(_outline, waveform)
-    yield _mix_line(_mix_sections(found, answers, hits), duration, duration, True, outline)
+    yield _mix_line(_mix_sections(found, answers), together, duration, duration, True, outline)
 
 
 def _outline(waveform: np.ndarray, parts: int = 300) -> list[float]:
@@ -866,19 +887,33 @@ def _outline(waveform: np.ndarray, parts: int = 300) -> list[float]:
 
 def _mix_line(
     sections: list[MixSection],
+    layers: list[dict],
     heard: float,
     duration: float,
     done: bool = False,
     outline: list[float] | None = None,
 ) -> str:
     progress = MixProgress(
-        query_duration=duration, sections=sections, heard=heard, done=done, outline=outline or []
+        query_duration=duration,
+        sections=sections,
+        heard=heard,
+        done=done,
+        layers=[
+            MixLayer(
+                track_ids=pair["tracks"],
+                query_start=pair["query_begin"],
+                query_end=pair["query_end"],
+                beat=pair["beat"],
+                voice=pair["voice"],
+            )
+            for pair in layers
+        ],
+        outline=outline or [],
     )
     return progress.model_dump_json() + "\n"
 
 
-def _mix_sections(found: list[dict], answers: list, hits: list) -> list[MixSection]:
-    heard = mix.windows_by_track(answers, hits)
+def _mix_sections(found: list[dict], answers: list) -> list[MixSection]:
     names = {a["id"]: a["filename"] for _, _, a in answers if a}
     return [
         MixSection(
@@ -900,7 +935,7 @@ def _mix_sections(found: list[dict], answers: list, hits: list) -> list[MixSecti
                     rate=part["rate"],
                     fit=part["fit"],
                 )
-                for part in mix.steady_parts(s, heard.get(s["reference_id"], {}))
+                for part in s["parts"]
             ],
         )
         for s in found

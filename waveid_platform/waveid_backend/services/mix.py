@@ -16,6 +16,11 @@ the voice, a weak section can only extend a surer one of the same track.
 Such a song can drop out of hearing for a while, or be heard at another spot that sounds
 the same. Two sections that lie on one line through the track are joined if the voice is
 there all the way between them.
+
+A DJ may also loop a phrase of one song under another, and many songs repeat a phrase by
+themselves. Window after window is then found a whole number of phrases away from where the
+one before would have it. ``repeats`` looks for that around every section, and never names a
+track that has none: over a clip that loops, songs that aren't there seem to repeat as well.
 """
 
 from __future__ import annotations
@@ -36,7 +41,7 @@ from ..config import (
     SEGMENT_SECONDS,
 )
 from . import landmarks
-from .alignment import check_against_audio, fit_over_time, follow, voice_fit
+from .alignment import check_against_audio, find_voice, fit_over_time, follow, voice_fit
 from .catalogue import list_tracks
 from .confidence import ConfidenceLabel
 from .embedding import extract_embedding
@@ -63,6 +68,12 @@ _WEAK_GAP_SECONDS = 6.0  # between the starts of neighbours in a line
 _WEAK_DRIFT_SECONDS = 0.6  # from where the neighbour before says the track should be
 _WEAK_RATE_STEP = 0.03
 _STEADY_SECONDS = 0.08  # how far a window may be from where the tempo so far would have it
+REPEAT_VOICE = 0.22  # the least the voice may fit for a window to count towards a repeat
+PHRASE_SECONDS = 2.0, 16.0  # how long a repeated phrase may be
+_PHRASE_SLACK = 0.12  # seconds a window may be from a whole number of phrases
+_REPEAT_GAP_SECONDS = 10.0  # between windows that count, as the louder song can cover it
+REPEAT_WINDOWS = 8  # how many windows must count
+_REPEAT_FAINT = 0.6  # of the usual fit: less than this can't be where a section begins or ends
 _searchers = ThreadPoolExecutor(_AHEAD, "mix")
 _lookup_lock = threading.Lock()
 
@@ -311,7 +322,13 @@ def add_weak(found: list[dict], hits: list[tuple[float, float, dict]]) -> list[d
         {**s, "weak": False, "confidence": "high" if s["fit"] >= CONFIDENT_FIT else "medium"}
         for s in found
     ]
-    for new in weak_sections(hits):
+    return _combine(out, weak_sections(hits))
+
+
+def _combine(found: list[dict], more: list[dict]) -> list[dict]:
+    """``found`` with the sections of ``more``, each track listed once at a time."""
+    out = [dict(s) for s in found]
+    for new in more:
         for old in out:
             if (
                 old["reference_id"] == new["reference_id"]
@@ -398,14 +415,176 @@ def bridge(found: list[dict], waveform: np.ndarray, sr: int = SAMPLE_RATE) -> li
     return out
 
 
+def _phrase_chain(
+    windows: list[tuple[float, float, float]], rate: float
+) -> tuple[list[tuple[float, float, float]], float]:
+    """The longest run of ``(begin, place, voice)`` windows in which each is a whole number
+    of phrases away from where the one before would have it, and how long the phrase is."""
+
+    def off(i: int, j: int) -> float:
+        return windows[i][1] + (windows[j][0] - windows[i][0]) * rate - windows[j][1]
+
+    def near(i: int) -> range:  # the windows before this one that it may follow
+        first = i
+        while first and windows[i][0] - windows[first - 1][0] <= _REPEAT_GAP_SECONDS:
+            first -= 1
+        return range(first, i)
+
+    shortest, longest = PHRASE_SECONDS
+    jumps = {round(abs(off(i, i + 1)), 2) for i in range(len(windows) - 1)}
+    phrases = {jump / n for jump in jumps for n in range(1, 11) if shortest <= jump / n <= longest}
+    best: tuple[list[int], float] = [], 0.0
+    for phrase in sorted(phrases, reverse=True):  # the longest that explains as much
+        runs: list[list[int]] = []
+        for i in range(len(windows)):
+            run: list[int] = []
+            for j in near(i):
+                away = off(j, i)
+                if abs(away - round(away / phrase) * phrase) <= _PHRASE_SLACK and len(runs[j]) > len(run):
+                    run = runs[j]
+            runs.append([*run, i])
+        run = max(runs, key=len)
+        if len(run) > len(best[0]):
+            best = run, phrase
+    return [windows[i] for i in best[0]], best[1]
+
+
+def _around(
+    track_id: str,
+    first: float,
+    last: float,
+    rate: float,
+    semitones: int,
+    waveform: np.ndarray,
+    sr: int,
+    known: dict,
+) -> list[tuple[float, float, float]]:
+    """``(begin, place, voice)`` of the windows in which a track is heard, from ``first`` to
+    ``last`` and on from there both ways until it is gone."""
+    total = waveform.size / sr
+    out = []
+
+    def listen(begin: float) -> bool:
+        key = track_id, rate, semitones, begin
+        if key not in known:
+            piece = waveform[int(begin * sr) : int((begin + WINDOW_SECONDS) * sr)]
+            known[key] = find_voice(track_id, piece, sr, rate, semitones)
+        there = known[key]
+        if there and there[1] >= REPEAT_VOICE:
+            out.append((begin, *there))
+            return True
+        return False
+
+    # At the same places for every seed, so that what is known can be used again.
+    first, last = (round(at / WINDOW_HOP_SECONDS) * WINDOW_HOP_SECONDS for at in (first, last))
+    last = max(first, min(last, (total - WINDOW_SECONDS) // WINDOW_HOP_SECONDS * WINDOW_HOP_SECONDS))
+    for begin in np.arange(first, last + 0.01, WINDOW_HOP_SECONDS):
+        listen(float(begin))
+    for edge, step in ((first, -WINDOW_HOP_SECONDS), (last, WINDOW_HOP_SECONDS)):
+        begin = heard = edge
+        while abs(begin + step - heard) <= _REPEAT_GAP_SECONDS:
+            begin += step
+            if begin < 0 or begin + WINDOW_SECONDS > total:
+                break
+            if listen(begin):
+                heard = begin
+    return sorted(out)
+
+
+def repeats(
+    found: list[dict],
+    hits: list[tuple[float, float, dict]],
+    waveform: np.ndarray,
+    sr: int = SAMPLE_RATE,
+    known: dict | None = None,
+) -> tuple[list[dict], list[tuple[float, float, dict]]]:
+    """Where the tracks of ``found`` repeat a phrase around the place they were found, as
+    sections, and the windows of these as further hits. Give the same ``known`` as a scan
+    goes on, and no window is compared twice."""
+    known = {} if known is None else known
+    names = {hit["id"]: hit["filename"] for _, _, hit in hits}
+    out: list[dict] = []
+    more: list[tuple[float, float, dict]] = []
+    for section in found:
+        track_id, rate, semitones = (section[k] for k in ("reference_id", "rate", "semitones"))
+        first, last = section["query_begin"], section["query_end"] - WINDOW_SECONDS
+        if any(
+            s["reference_id"] == track_id
+            and s["query_begin"] <= first
+            and last + WINDOW_SECONDS <= s["query_end"]
+            for s in out
+        ):
+            continue
+        heard = _around(track_id, first, last, rate, semitones, waveform, sr, known)
+        chain, phrase = _phrase_chain(heard, rate)
+        # Chance fits near a clear voice are faint next to it: don't let them stretch the ends.
+        clear = _REPEAT_FAINT * float(np.median([voice for _, _, voice in chain] or [0]))
+        while chain and chain[0][2] < clear:
+            chain = chain[1:]
+        while chain and chain[-1][2] < clear:
+            chain = chain[:-1]
+        if len(chain) < REPEAT_WINDOWS or not phrase:
+            continue
+        begin, end = chain[0][0], chain[-1][0] + WINDOW_SECONDS
+        if begin > section["query_end"] or end < section["query_begin"]:
+            continue
+        # Straight on all the way is for ``weak_sections`` to judge.
+        jumps = sum(
+            abs(a[1] + (b[0] - a[0]) * rate - b[1]) > phrase / 2 for a, b in zip(chain, chain[1:])
+        )
+        voices = [voice for _, _, voice in chain]
+        confidence = _weak_confidence(float(np.median(voices)), end - begin)
+        if end - begin < WEAK_SECONDS or jumps < 2 or confidence == "low":
+            continue
+        out.append(
+            {
+                "reference_id": track_id,
+                "filename": names.get(track_id, ""),
+                "query_begin": begin,
+                "query_end": end,
+                "reference_begin": chain[0][1],
+                "reference_end": chain[-1][1] + WINDOW_SECONDS * rate,
+                "rate": rate,
+                "semitones": semitones,
+                "fit": max(voices),
+                "weak": True,
+                "confidence": confidence,
+                "voices": voices,
+            }
+        )
+        for at, place, voice in chain:
+            hit = {"id": track_id, "filename": names.get(track_id, ""), "fit": voice, "start": place}
+            more.append(
+                (at, at + WINDOW_SECONDS, {**hit, "rate": rate, "semitones": semitones, "voice": voice})
+            )
+    return out, more
+
+
+def with_repeats(
+    found: list[dict],
+    hits: list[tuple[float, float, dict]],
+    waveform: np.ndarray,
+    sr: int = SAMPLE_RATE,
+    known: dict | None = None,
+) -> tuple[list[dict], list[tuple[float, float, dict]]]:
+    """``found`` with the sections of ``repeats``, and ``hits`` with their windows."""
+    repeated, more = repeats(found, hits, waveform, sr, known)
+    # Where both have placed a window, what the scan heard comes last, and counts.
+    return _combine(found, repeated), [*more, *hits]
+
+
 def sections(
     answers: list[tuple[float, float, dict | None]],
     waveform: np.ndarray,
     sr: int = SAMPLE_RATE,
     hits: list | None = None,
+    known: dict | None = None,
 ) -> list[dict]:
-    """What ``scan`` heard, as the app lists it."""
+    """What ``scan`` heard, as the app lists it. The windows of ``repeats`` are added to
+    ``hits``; see there for ``known``."""
     found = add_weak(trim(merge_overlaps(join(answers)), waveform, sr), hits or [])
+    if hits:
+        found, hits[:] = with_repeats(found, hits, waveform, sr, known)
     return bridge(found, waveform, sr)
 
 
@@ -525,3 +704,13 @@ def windows_by_track(
         if hit:
             out.setdefault(hit["id"], {})[begin] = (end, hit)
     return out
+
+
+def with_parts(
+    found: list[dict],
+    answers: list[tuple[float, float, dict | None]],
+    hits: list[tuple[float, float, dict]],
+) -> list[dict]:
+    """``found``, each section with its ``steady_parts`` as ``parts``."""
+    heard = windows_by_track(answers, hits)
+    return [{**s, "parts": steady_parts(s, heard.get(s["reference_id"], {}))} for s in found]

@@ -2,6 +2,7 @@
 
 import { getTrackAudioUrl } from "@/lib/api"
 import { audioContext } from "@/lib/audio"
+import { bothEars } from "@/lib/both-ears"
 import { pageTurn } from "@/lib/breather"
 import { cutMp3, cutWav } from "@/lib/cut"
 import { cutM4a } from "@/lib/cut-m4a"
@@ -64,7 +65,7 @@ function slice(source: AudioBuffer, start: number, duration: number): AudioBuffe
 }
 
 async function decode(bytes: ArrayBuffer) {
-  return audioContext().decodeAudioData(bytes)
+  return bothEars(await audioContext().decodeAudioData(bytes))
 }
 
 /** Part of the clip; `seconds` past its end are left out. */
@@ -196,6 +197,9 @@ export interface Part {
 
 export interface Matched {
   lane: Lane
+  /** The track's part and `more` seconds of the clip's time after it, or up to where the
+   * track falls silent. */
+  onward: AudioBuffer
   /** The place and speed as they turned out by ear. */
   start: number
   rate: number
@@ -205,22 +209,32 @@ export interface Matched {
   level: number
 }
 
+/** Seconds until there is nothing more to hear. */
+function heardUntil(sound: AudioBuffer): number {
+  let last = 0
+  for (let channel = 0; channel < sound.numberOfChannels; channel++) {
+    const data = sound.getChannelData(channel)
+    let at = data.length
+    while (at > last && Math.abs(data[at - 1]) < 0.001) at--
+    last = Math.max(last, at)
+  }
+  return last / sound.sampleRate
+}
+
 /** Loads the clip's part, then the track's, put in step with it. */
 export async function loadLanes(
   file: File,
   { track_id, from, seconds, start, rate, semitones = 0 }: Part,
   signal: AbortSignal,
-  onClip: (lane: Lane) => void
+  onClip: (lane: Lane) => void,
+  more = 0
 ): Promise<Matched> {
   const clip = await loadClip(file, from, seconds)
   signal.throwIfAborted()
   onClip({ buffer: clip, peaks: peaksOf(clip) })
-  const wide = await loadStretch(
-    track_id,
-    start - ASTRAY,
-    clip.duration * rate + 2 * ASTRAY,
-    signal
-  )
+  const width = clip.duration * rate + 2 * ASTRAY
+  const all = await loadStretch(track_id, start - ASTRAY, width + more * rate, signal)
+  const wide = more ? slice(all, 0, width) : all
   const exact = await follow(clip, wide, rate, [1, rate, 2 ** (semitones / 12)])
   await pageTurn()
   const track = slice(wide, ASTRAY + exact.late, clip.duration * exact.rate)
@@ -230,8 +244,15 @@ export async function loadLanes(
   const level = evenOut(own, loudness(mono(clip), clip.sampleRate))
   await pageTurn()
   signal.throwIfAborted()
+  let onward = track
+  if (more) {
+    const longer = slice(all, ASTRAY + exact.late, (clip.duration + more) * exact.rate)
+    const seconds = heardUntil(longer)
+    if (seconds > track.duration) onward = slice(longer, 0, seconds)
+  }
   return {
     lane: { buffer: track, peaks },
+    onward,
     start: start + exact.late,
     rate: exact.rate,
     sure: exact.sure,

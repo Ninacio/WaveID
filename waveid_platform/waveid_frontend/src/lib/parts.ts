@@ -1,13 +1,20 @@
 import type { MixSection, QueryMatch } from "@/lib/api"
 import type { Part } from "@/lib/compare-audio"
 import type { Place } from "@/lib/listen-along"
+import { longestStraight } from "@/lib/straight"
 import { trackOffset } from "@/lib/verdict"
 
 /** The most of a clip to compare at once: five minutes of sound is already 200 MB. */
 const LONGEST = 300
 
-/** Where a song found in a mix lies in its track. */
+/** Where a song found in a mix lies in its track. Of one that jumps about in it, the longest
+ * stretch that can be played in step. */
 export function sectionPart(section: MixSection): Part {
+  const straight = longestStraight(section.parts ?? [])
+  if (straight) {
+    const seconds = Math.min(straight.seconds, LONGEST)
+    return { track_id: section.track_id, ...straight, seconds }
+  }
   const seconds = Math.max(0.1, section.query_end - section.query_start)
   let { rate } = section
   let start = section.ref_start

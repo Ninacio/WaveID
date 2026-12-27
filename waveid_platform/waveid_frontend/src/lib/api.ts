@@ -135,9 +135,22 @@ export interface MixSection {
   parts?: SteadyPart[]
 }
 
+/** Two songs that play at once. */
+export interface MixLayer {
+  track_ids: [string, string]
+  query_start: number
+  query_end: number
+  /** The song that gives the beat, and the one whose singing is heard over it; null where that
+   * isn't clear. */
+  beat: string | null
+  voice: string | null
+}
+
 export interface MixResponse {
   query_duration: number
   sections: MixSection[]
+  /** Missing from checks saved before there were any. */
+  layers?: MixLayer[]
   /** Seconds of the clip listened to so far. */
   heard: number
   done: boolean

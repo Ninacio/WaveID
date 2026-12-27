@@ -3,6 +3,7 @@ import WaveSurfer from "wavesurfer.js"
 import { Loader2, Pause, Play } from "lucide-react"
 
 import { audioContext, audioOutput } from "@/lib/audio"
+import { onlySide } from "@/lib/both-ears"
 import { jumpExactly } from "@/lib/exact-jumps"
 import { formatDuration } from "@/lib/format"
 import { useTheme } from "@/components/theme/theme-provider"
@@ -67,9 +68,18 @@ export function WaveformPlayer({
     })
     wsRef.current = ws
     // Through the shared output, so the plates can move to it.
-    audioContext().createMediaElementSource(ws.getMediaElement()).connect(audioOutput())
+    const player = audioContext().createMediaElementSource(ws.getMediaElement())
+    player.connect(audioOutput())
 
     ws.on("ready", () => {
+      const sound = ws.getDecodedData()
+      const side = sound && onlySide(sound)
+      if (side !== null) {
+        // One channel on its own plays in both ears.
+        const sides = audioContext().createChannelSplitter(2)
+        player.disconnect()
+        player.connect(sides).connect(audioOutput(), side)
+      }
       setDuration(ws.getDuration())
       setLoading(false)
     })

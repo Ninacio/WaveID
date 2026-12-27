@@ -24,6 +24,19 @@ built on: a sound, however it is played, settles into something you can recognis
   tilted and a cup pressed closer when it might be the song, one cup slipped off when nothing
   matches. Then the cups show the clip's own figure, never the closest song's. It has no face,
   hair or name.
+- **Two songs at once get a moment of their own.** The first is shown as soon as it is found.
+  When another turns up under it, the avatar starts, turns to its other cup and presses it
+  closer while the first song stays on the page. Then the second takes over the page, and last
+  both are shown together: the page splits into their two colours with the avatar on the seam,
+  and one record lies between two sleeves. "Beat" and "Vocals" stand over the names only when
+  the check is sure of them. A clip of just two such songs ends like this; a longer set goes on.
+- **It lifts a hand only to press a cup:** when it notices a second song, and while a match only
+  "might be" right. The arm is as plain and round as the rest of it: one soft limb out of the
+  shoulder, with a mitten for a hand and no separate fingers, and its outer edge mirrors the
+  other shoulder. It folds up from the shoulder and elbow, sets off gently and settles softly,
+  and hangs back into the side of the body afterwards; it never slides in as a loose hand. The
+  mitten holds the cup from behind so that the figure stays clear. With reduced motion the hand
+  is simply there for a "might be". It is on the Identify page only, never in the logo.
 - **The avatar is known by its outline.** It wears thickly padded headphones with large cups, and
   leans in with its chin over its chest. They have to look worn: the band follows the head closely
   and slims towards the cups; a solid cushion sits on each ear and a rounded shell closes over it.
@@ -37,7 +50,8 @@ built on: a sound, however it is played, settles into something you can recognis
   the clip plays, the avatar nods on its beats, and a find goes over to the original and back at
   the same moment of the music. The original takes the clip's tempo, the clip runs on unheard
   underneath, and both changes wait for a note to hide them. Never cut, pause or jump between the
-  two. A song that begins within ten seconds is waited for. To reach any other, the clip is mixed
+  two. The last song of a check doesn't go back: it plays on for about 30 seconds, past the end of
+  the clip if need be, and fades out slowly. A song that begins within ten seconds is waited for. To reach any other, the clip is mixed
   into it like a DJ would: on the beat, at one tempo, over about four seconds, with only one bass
   at a time. Without a clear beat it is a long, soft fade. Never ask a player to jump to a time in
   an MP3: browsers land seconds away and don't know it, so give it the file from there on. Only go

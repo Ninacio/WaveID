@@ -375,9 +375,24 @@ def test_query_mix_lists_each_track_in_turn():
     assert second["query_start"] == pytest.approx(12, abs=4)
     assert second["query_end"] == pytest.approx(24, abs=2)
     assert first["ref_start"] == pytest.approx(2, abs=1)
+    # One follows the other, so none are mixed together.
+    assert body["layers"] == []
     # The outline to draw the clip by comes once, at the end.
     assert len(body["outline"]) == 300 and max(body["outline"]) == 1
     assert not any(line["outline"] for line in lines[:-1])
+
+
+def test_query_mix_lists_songs_that_play_at_once():
+    ids = {_upload(_song(seed, 30), f"song{seed}.wav") for seed in (1, 2)}
+    clip = _song(1, 30)[2 * RATE : 26 * RATE] + _song(2, 30)[4 * RATE : 28 * RATE]
+
+    response = _post("/query/mix", clip / 2)
+
+    body = json.loads(response.text.splitlines()[-1])
+    assert {section["track_id"] for section in body["sections"]} == ids
+    (layer,) = body["layers"]
+    assert set(layer["track_ids"]) == ids
+    assert layer["query_end"] - layer["query_start"] >= 12
 
 
 def test_delete_removes_everything_about_one_track():

@@ -4,6 +4,7 @@ import { Link } from "react-router-dom"
 
 import type { MixSection } from "@/lib/api"
 import { useMixScan } from "@/lib/mix-scan"
+import { mixWords, pairsIn } from "@/lib/pairs"
 import { sectionPart } from "@/lib/parts"
 import { useSetPlayer } from "@/lib/set-player"
 import { useSongNames } from "@/lib/songs"
@@ -77,6 +78,7 @@ export function MixSongs({
   const nameSong = useSongNames()
   const mix = scan.data ?? scan.progress
   const sections = mix?.sections ?? NONE
+  const pairs = useMemo(() => (mix ? pairsIn(mix) : []), [mix])
   const keys = useMemo(() => sectionKeys(sections), [sections])
   const list = useRef<HTMLElement>(null)
   // Whatever is there at the start was found before.
@@ -166,6 +168,14 @@ export function MixSongs({
                     <span className="block text-muted-foreground">
                       {artist ? `${artist}, from` : "From"} {formatTime(s.ref_start)} in the track
                     </span>
+                    {/* Said once, with the song that comes in second. */}
+                    {pairs
+                      .filter(({ songs }) => songs[1] === s)
+                      .map((pair) => (
+                        <span key={pair.songs[0].track_id} className="mt-0.5 block font-medium">
+                          {mixWords(pair, (song) => nameSong(song.track_id, song.filename).name)}
+                        </span>
+                      ))}
                   </span>
                   {canPlay ? (
                     <Button

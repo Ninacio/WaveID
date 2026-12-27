@@ -605,6 +605,38 @@ def fit_over_time(
         return None
 
 
+def _voice_bands(bands: int, semitones: int) -> tuple[int, int]:
+    """The first and last of a track's bands that hold the voice. Clip band b came from
+    track band b - semitones."""
+    first, last = (int(np.ceil(12 * np.log2(hz / _LOW_HZ))) for hz in _VOICE_HZ)
+    return max(first, -semitones), min(last, bands, bands - semitones)
+
+
+def find_voice(
+    track_id: str, waveform: np.ndarray, sr: int, rate: float, semitones: int
+) -> tuple[float, float] | None:
+    """Where in the whole track a clip fits best at one speed and pitch, and how well,
+    counting only the range of the voice. None if it can't be compared."""
+    path = reference_audio_path(track_id)
+    if path is None:
+        return None
+    fps = sr / _HOP
+    try:
+        track = _track_features(path, path.stat().st_mtime_ns, sr)
+        clip = features(waveform, sr)
+        if min(clip.shape[1], track.shape[1]) < _MIN_SECONDS * fps:
+            return None
+        first, last = _voice_bands(len(track), semitones)
+        clip = clip[first + semitones : last + semitones]
+        edge = int(fps)
+        for _, _, scores in _search(clip, track[first:last], [rate], [0], edge):
+            at = int(scores.argmax())
+            return (at - edge) / fps, float(scores[at])
+    except Exception:
+        logger.exception("Could not look for the clip in track %s", track_id)
+    return None
+
+
 def voice_fit(
     track_id: str, waveform: np.ndarray, sr: int, start: float, rate: float, semitones: int
 ) -> float:
@@ -623,9 +655,7 @@ def voice_fit(
         # Less than half inside the track is too little to judge by.
         if end - begin < clip.shape[1] / 2:
             return 0.0
-        # Clip band b came from track band b - semitones.
-        first, last = (int(np.ceil(12 * np.log2(hz / _LOW_HZ))) for hz in _VOICE_HZ)
-        first, last = max(first, -semitones), min(last, len(track), len(track) - semitones)
+        first, last = _voice_bands(len(track), semitones)
         there = track[first:last, at + begin : at + end]
         clip = clip[first + semitones : last + semitones, begin:end]
         return float((clip * there).sum() / (np.sqrt((clip**2).sum() * (there**2).sum()) + 1e-6))
