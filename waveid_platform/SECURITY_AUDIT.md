@@ -17,8 +17,8 @@ This document records security controls implemented in WaveID and remaining vuln
 - Frontend (`static/index.html`) contains **no secrets**; API keys must never be embedded client-side.
 
 ### 3. Input validation and payload limits
-- **Filename sanitisation**: basename only, no path traversal, no null bytes, no control, invisible or direction-changing characters, max length. Letters of any language are allowed, because a name is only shown and stored as text; files are saved under the track ID.
-- **Extension whitelist**: `.wav`, `.mp3`, `.m4a`, `.au` only.
+- **Filename sanitisation**: basename only, no path traversal, no null bytes, allowed character whitelist, max length.
+- **Extension whitelist**: `.wav`, `.mp3`, `.au` only.
 - **Magic-byte validation**: file content must match declared format (not extension alone).
 - **Bounded upload reads**: streaming read with hard size cap (`WAVEID_MAX_UPLOAD_MB`).
 - **Empty file rejection**.
@@ -28,7 +28,7 @@ This document records security controls implemented in WaveID and remaining vuln
 
 ### 4. Authentication
 - `POST /auth/verify` validates API keys (constant-time comparison via `hmac.compare_digest`).
-- `POST /reset-catalogue` requires API key when `WAVEID_API_KEY` is set.
+- `POST /reset-catalogue` requires API key when `WAVEID_API_KEY` is set, and is only answered on the computer the server runs on (`security/local.py`).
 - `POST /ingest-track` requires API key when both `WAVEID_API_KEY` and `WAVEID_REQUIRE_API_KEY=true`.
 - Demo/dev mode: when no API key is configured, ingest/query/reset remain open (logged warning on startup).
 

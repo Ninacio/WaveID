@@ -3,15 +3,18 @@ import { Mic, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { audioLevel } from "@/lib/audio"
-import { isAudioFile, KINDS, PICKABLE } from "@/lib/audio-files"
 import { BRASS, figureFor, groundFor, HOUSE_FIGURE } from "@/lib/chladni"
-import { formatBytes } from "@/lib/format"
+import { ACCEPTED, formatBytes } from "@/lib/format"
 import { LEAST } from "@/lib/microphone"
 import { useMicrophone } from "@/lib/use-microphone"
 import { cn } from "@/lib/utils"
 import { formatTime } from "@/lib/verdict"
 import { Plate } from "@/components/lab/plate"
 import { Button } from "@/components/ui/button"
+
+export function isAudioFile(file: File): boolean {
+  return ACCEPTED.some((extension) => file.name.toLowerCase().endsWith(extension))
+}
 
 /** The plate you drop a clip onto. The sand jumps while a file hangs over it, and
  * settles into a figure once one lands. It can also listen, and then dances to the room. */
@@ -21,7 +24,7 @@ export function FileDropzone({
   onHeard,
   disabled,
   title = "Drop a clip here",
-  hint = `${KINDS}, up to 150 MB and 60 minutes`,
+  hint = "WAV, MP3, M4A or AU, up to 150 MB and 60 minutes",
   playing = false,
   onOver,
   className,
@@ -68,7 +71,7 @@ export function FileDropzone({
   const pick = (picked: File | undefined) => {
     if (!picked) return
     if (isAudioFile(picked)) onFile(picked)
-    else toast.error(`WaveID can't read that file. Use ${KINDS}.`)
+    else toast.error("WaveID can't read that file. Use a WAV, MP3, M4A or AU.")
   }
 
   const controls = (
@@ -76,7 +79,7 @@ export function FileDropzone({
       <input
         ref={input}
         type="file"
-        accept={PICKABLE}
+        accept={ACCEPTED.join(",")}
         className="hidden"
         onChange={(event) => {
           pick(event.target.files?.[0])

@@ -13,7 +13,6 @@ import {
   type MixResponse,
   type QueryResponse,
 } from "@/lib/api"
-import { KINDS } from "@/lib/audio-files"
 import { keepSound, wantsSound } from "@/lib/listen-along"
 import { clearPendingClip, pendingClip } from "@/lib/pending-clip"
 import { MIX_SECONDS } from "@/lib/mix-scan"
@@ -330,7 +329,7 @@ export function QueryPage() {
                 <>
                   <FileDropzone
                     title="Drop a whole track here"
-                    hint={`${KINDS}, up to 150 MB`}
+                    hint="WAV, MP3, M4A or AU, up to 150 MB"
                     file={globalFile}
                     onFile={setGlobalFile}
                     disabled={globalPending}

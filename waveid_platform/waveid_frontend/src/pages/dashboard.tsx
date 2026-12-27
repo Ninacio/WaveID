@@ -3,7 +3,6 @@ import { Link, useNavigate } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
 
 import { getCatalogue } from "@/lib/api"
-import { KINDS } from "@/lib/audio-files"
 import { count, formatDuration } from "@/lib/format"
 import { setPendingClip } from "@/lib/pending-clip"
 import { loadHistory } from "@/lib/query-history"
@@ -77,7 +76,7 @@ export function DashboardPage() {
           <FileDropzone
             file={null}
             title="What's playing?"
-            hint={`Drop a clip or a whole set: ${KINDS}`}
+            hint="Drop a clip or a whole set: WAV, MP3, M4A or AU"
             onFile={(file) => file && check(file)}
             onHeard={check}
           />

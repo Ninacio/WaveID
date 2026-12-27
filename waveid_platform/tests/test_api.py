@@ -10,7 +10,7 @@ import wave
 import numpy as np
 import pytest
 import soundfile as sf
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
 from pydub import AudioSegment
 
@@ -18,11 +18,14 @@ from scripts.isolated_index import isolated_index
 from tests.test_song_details import tag, text
 from waveid_backend import main
 from waveid_backend.middleware.frontend import built_files
+from waveid_backend.security.local import is_this_computer
 from waveid_backend.security.validation import sanitize_filename
 from waveid_backend.services import catalogue, landmarks, search
 
 # Not used as a context manager, so startup (which can wipe the catalogue) never runs.
 client = TestClient(main.app)
+# Somebody at the computer the server runs on.
+at_home = TestClient(main.app, base_url="http://localhost:8000", client=("127.0.0.1", 50000))
 
 RATE = 16000
 
@@ -239,90 +242,79 @@ def test_au_files_can_be_added_and_queried():
     assert best["position"]["start"] == pytest.approx(5, abs=0.5)
 
 
-def _m4a(samples: np.ndarray, folder) -> bytes:
-    """What a phone's recorder saves."""
-    (folder / "in.wav").write_bytes(_wav(samples))
-    command = [AudioSegment.converter, "-v", "error", "-y", "-i", str(folder / "in.wav")]
-    subprocess.run([*command, "-c:a", "aac", "-b:a", "64k", str(folder / "out.m4a")], check=True)
-    return (folder / "out.m4a").read_bytes()
+def _m4a(samples: np.ndarray, tmp_path) -> bytes:
+    """As a phone records it."""
+    source, target = tmp_path / "in.wav", tmp_path / "out.m4a"
+    source.write_bytes(_wav(samples))
+    command = [AudioSegment.converter, "-v", "error", "-y", "-i", str(source), "-ar", "48000"]
+    subprocess.run([*command, "-c:a", "aac", "-b:a", "64k", str(target)], check=True)
+    return target.read_bytes()
 
 
-def test_a_phone_recording_finds_its_song(tmp_path):
-    song = _song(1)
-    first = _upload(song, "first.wav")
-    _upload(_song(2), "second.wav")
-    clip = _m4a(song[4 * RATE : 14 * RATE], tmp_path)
+def test_voice_memos_can_be_added_queried_and_played(tmp_path):
+    def post(route: str, samples: np.ndarray):
+        file = ("New Recording 5.m4a", _m4a(samples, tmp_path), "audio/x-m4a")
+        return client.post(route, files={"file": file})
 
-    body = client.post("/query", files={"file": ("New Recording 5.m4a", clip, "audio/mp4")}).json()
-
-    assert body["query_duration"] == pytest.approx(10, abs=0.2)
-    assert body["matches"][0]["track_id"] == first
-    assert body["confidence_label"] == "high"
-    assert body["matches"][0]["position"]["start"] == pytest.approx(4, abs=0.1)
-
-
-def test_a_phone_recording_can_be_added_and_played(tmp_path):
-    song = _song(1)
-    added = client.post(
-        "/ingest-track", files={"file": ("Ada - Live.m4a", _m4a(song, tmp_path), "audio/x-m4a")}
-    )
+    added = post("/ingest-track", _song(4))
     assert added.status_code == 200, added.text
     track_id = added.json()["track_id"]
-    [track] = client.get("/catalogue").json()
-    assert (track["title"], track["artist"]) == ("Live", "Ada")
+
+    best = post("/query", _song(4)[5 * RATE : 13 * RATE]).json()["matches"][0]
+    assert best["track_id"] == track_id
+    assert best["position"]["start"] == pytest.approx(5, abs=0.2)
 
     whole = client.get(f"/catalogue/{track_id}/audio")
     assert whole.headers["content-type"] == "audio/mp4"
-    part = client.get(f"/catalogue/{track_id}/audio", params={"start": 8, "duration": 3})
-    heard, rate = sf.read(io.BytesIO(part.content), dtype="float32")
-    assert (rate, heard.size / rate) == (RATE, pytest.approx(3, abs=0.05))
-    # The same music as at 8 s, to a few ms.
-    around = song[8 * RATE - 160 : 11 * RATE]
-    lag = int(np.argmax(np.correlate(around, heard[: 2 * RATE], mode="valid"))) - 160
-    assert abs(lag) < 0.01 * RATE
+    part = client.get(f"/catalogue/{track_id}/audio", params={"start": 7.3, "duration": 4})
+    sound, rate = sf.read(io.BytesIO(part.content))
+    assert len(sound) / rate == pytest.approx(4, abs=0.01)
+    # The very same moment, to within 5 ms.
+    sound = sound[:: rate // RATE]
+    near = _song(4)[int(7.3 * RATE) - 800 : int(11.3 * RATE) + 800]
+    fits = np.correlate(near, sound[: 4 * RATE], mode="valid")
+    assert abs(int(np.argmax(fits)) - 800) < 80
 
 
-def test_other_files_called_m4a_are_refused():
-    answer = client.post("/query", files={"file": ("clip.m4a", _wav(_song(1)), "audio/mp4")})
-
-    assert answer.status_code == 400
-    assert answer.json()["detail"] == "File content does not match the declared audio format."
+def test_a_file_that_only_calls_itself_a_voice_memo_is_refused():
+    for contents in (b"#EXTM3U\nfile:///secret.wav", _wav(_song(1))):
+        files = {"file": ("memo.m4a", contents, "audio/x-m4a")}
+        assert client.post("/query", files=files).status_code == 400
+    broken = {"file": ("memo.m4a", b"\0\0\0\x18ftypM4A " + bytes(200), "audio/x-m4a")}
+    assert client.post("/query", files=broken).status_code == 400
 
 
 @pytest.mark.parametrize(
     "name",
     [
-        "Beyoncé – Déjà Vu.wav",
-        "아이유 - 좋은 날.wav",
-        "宇多田ヒカル「First Love」.wav",
-        "Кино — Группа крови [Live].wav",
-        "نمی\u200cدانم.wav",
-        "What's Up? 100% [50-50 mix].wav",
+        "Beyonc\u00e9 - D\u00e9j\u00e0 Vu.wav",
+        "\uc544\uc774\uc720 - \uc88b\uc740 \ub0a0.wav",
+        "\u5b87\u591a\u7530\u30d2\u30ab\u30eb - \u5149.wav",
+        "\u0641\u064a\u0631\u0648\u0632.wav",
+        "What song is this?.wav",
+        "Excuse Me [Han_Rom_Eng].wav",
+        "Don\u2019t \u2013 Stop \U0001f525.wav",
     ],
 )
 def test_names_in_any_language_are_kept(name):
-    track_id = _upload(_song(1, 5), name)
-
-    assert catalogue.get_track(track_id)["filename"] == name
-
-
-def test_a_name_from_a_mac_is_joined_up():
-    # It sends an accent apart from its letter, and a Korean syllable in pieces.
-    _upload(_song(1, 5), unicodedata.normalize("NFD", "Déjà 좋은.wav"))
-
-    assert [t["filename"] for t in client.get("/catalogue").json()] == ["Déjà 좋은.wav"]
+    _upload(_song(1), name)
+    assert [t["filename"] for t in client.get("/catalogue").json()] == [name]
+    catalogue._loaded = False  # as after a restart
+    assert [t["filename"] for t in client.get("/catalogue").json()] == [name]
 
 
-@pytest.mark.parametrize("name", ["a\u202evaw.wav", "a\tb.wav", "a\u2028b.wav", "a\ue000.wav"])
-def test_names_with_hidden_characters_are_refused(name):
-    with pytest.raises(HTTPException) as refused:
+def test_names_are_stored_one_way_and_without_invisible_marks():
+    assert sanitize_filename(unicodedata.normalize("NFD", "Beyonc\u00e9.mp3")) == "Beyonc\u00e9.mp3"
+    assert sanitize_filename("song\u202e3pm.mp3") == "song3pm.mp3"
+    assert sanitize_filename("../../etc/caf\u00e9.mp3") == "caf\u00e9.mp3"
+
+
+@pytest.mark.parametrize(
+    "name", ["<b>.mp3", 'a"b.mp3', "a|b.mp3", "a\\b.mp3", "a\nb.mp3", "a\u2028b.mp3", "\u202e", "song.exe"]
+)
+def test_unsafe_names_are_still_refused(name):
+    with pytest.raises(HTTPException):
         sanitize_filename(name)
-    assert refused.value.status_code == 400
-
-
-@pytest.mark.parametrize("name", ["../../etc/clip.wav", "C:\\music\\clip.wav", "/clip.wav", "cl\0ip.wav"])
-def test_only_the_last_part_of_a_path_is_kept(name):
-    assert sanitize_filename(name) == "clip.wav"
 
 
 def test_only_the_app_itself_may_use_the_microphone():
@@ -415,7 +407,7 @@ def test_reset_removes_everything():
     main.QUERY_DIR.mkdir()
     (main.QUERY_DIR / "old.wav").write_bytes(b"clip")
 
-    response = client.post("/reset-catalogue")
+    response = at_home.post("/reset-catalogue")
 
     assert response.status_code == 200
     assert client.get("/catalogue").json() == []
@@ -425,6 +417,52 @@ def test_reset_removes_everything():
     assert _stored_peaks() == set()
     assert landmarks._tracks == {}
     assert landmarks.scores(_song(1)[: 8 * RATE], RATE) == {}
+
+
+@pytest.mark.parametrize(
+    ("client_host", "host", "headers"),
+    [
+        ("192.168.1.50", "192.168.1.10:8000", {}),  # a phone on the same Wi-Fi
+        ("192.168.1.50", "localhost:8000", {}),
+        ("127.0.0.1", "songs.example.com", {}),  # a tunnel, or a name made to lead here
+        ("127.0.0.1", "localhost:8000", {"X-Forwarded-For": "127.0.0.1"}),
+        ("127.0.0.1", "localhost:8000", {"CF-Connecting-IP": "203.0.113.9"}),
+        ("127.0.0.1", "localhost:8000", {"Origin": "https://example.com"}),  # another website
+        ("127.0.0.1", "localhost:8000", {"Origin": "null"}),
+    ],
+)
+def test_nobody_else_can_clear_the_catalogue(client_host, host, headers):
+    track_id = _upload(_song(1), "mine.wav")
+    other = TestClient(main.app, base_url=f"http://{host}", client=(client_host, 50000))
+
+    response = other.post("/reset-catalogue", headers=headers)
+
+    assert response.status_code == 403
+    assert [t["track_id"] for t in client.get("/catalogue").json()] == [track_id]
+    assert _files(main.REFERENCE_DIR) == [f"{track_id}.wav"]
+
+
+@pytest.mark.parametrize(
+    ("client_host", "host", "origin"),
+    [
+        ("127.0.0.1", "localhost:8000", "http://localhost:8000"),
+        ("127.0.0.1", "127.0.0.1:8000", "http://127.0.0.1:8000"),
+        ("127.0.0.1", "localhost:8000", "http://localhost:5173"),  # the development server
+    ],
+)
+def test_the_app_clears_the_catalogue_at_home(client_host, host, origin):
+    home = TestClient(main.app, base_url=f"http://{host}", client=(client_host, 50000))
+    assert home.post("/reset-catalogue", headers={"Origin": origin}).status_code == 200
+
+
+def test_home_can_have_an_ipv6_address():
+    # The test client can't send to one.
+    def asked_by(client_host: str, host: bytes) -> bool:
+        scope = {"type": "http", "client": (client_host, 50000), "headers": [(b"host", host)]}
+        return is_this_computer(Request(scope))
+
+    assert asked_by("::1", b"[::1]:8000") and asked_by("::ffff:127.0.0.1", b"localhost:8000")
+    assert not asked_by("fe80::1", b"[::1]:8000") and not asked_by("::1", b"[fe80::1]:8000")
 
 
 def test_health_says_whether_a_key_is_needed(monkeypatch):

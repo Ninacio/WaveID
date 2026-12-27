@@ -2,9 +2,9 @@ import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 
-import { isAudioFile, KINDS } from "@/lib/audio-files"
 import { BRASS, type Ground } from "@/lib/chladni"
 import { setPendingClip } from "@/lib/pending-clip"
+import { isAudioFile } from "@/components/common/file-dropzone"
 import { Bench, type Take } from "@/components/landing/bench"
 import { Closing } from "@/components/landing/closing"
 import { Hero } from "@/components/landing/hero"
@@ -49,7 +49,7 @@ export function LandingPage() {
       const file = event.dataTransfer?.files[0]
       if (!file) return
       if (!isAudioFile(file)) {
-        toast.error(`WaveID can't read that file. Use ${KINDS}.`)
+        toast.error("WaveID can't read that file. Use a WAV, MP3, M4A or AU.")
         return
       }
       setPendingClip(file)

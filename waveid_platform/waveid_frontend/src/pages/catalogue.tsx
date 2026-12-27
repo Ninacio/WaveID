@@ -28,6 +28,9 @@ import {
   TableRow,
 } from "@/components/ui/table"
 
+/** The server only clears the whole catalogue for the computer it runs on. */
+const AT_HOME = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)
+
 type View = "sleeves" | "list"
 const VIEW_KEY = "waveid.catalogueView"
 /** A label's catalogue has thousands of songs, too many to draw at once. */
@@ -323,27 +326,29 @@ export function CataloguePage() {
             </div>
           )}
 
-          <div className="flex justify-end border-t border-border pt-5">
-            <ConfirmDialog
-              title="Clear the entire catalogue?"
-              description={`This permanently deletes ${count(total, "song")}, their stored audio and any clips that earlier versions saved. It can't be undone.`}
-              typed="delete all"
-              confirmLabel="Delete every song"
-              destructive
-              onConfirm={() => reset.mutate()}
-              trigger={
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={reset.isPending}
-                  className="text-muted-foreground hover:text-destructive"
-                >
-                  {reset.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />}
-                  Clear the catalogue
-                </Button>
-              }
-            />
-          </div>
+          {AT_HOME && (
+            <div className="flex justify-end border-t border-border pt-5">
+              <ConfirmDialog
+                title="Clear the entire catalogue?"
+                description={`This permanently deletes ${count(total, "song")}, their stored audio and any clips that earlier versions saved. It can't be undone.`}
+                typed="delete all"
+                confirmLabel="Delete every song"
+                destructive
+                onConfirm={() => reset.mutate()}
+                trigger={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={reset.isPending}
+                    className="text-muted-foreground hover:text-destructive"
+                  >
+                    {reset.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                    Clear the catalogue
+                  </Button>
+                }
+              />
+            </div>
+          )}
         </section>
       ) : null}
     </div>

@@ -130,7 +130,7 @@ All routes are defined in `waveid_backend/main.py`.
 | `GET` | `/catalogue/{track_id}/audio` | Stream stored reference audio | No |
 | `PATCH` | `/catalogue/{track_id}` | Update title, artist, ISRC, tags | Yes, when API key is configured |
 | `DELETE` | `/catalogue/{track_id}` | Remove track, segments, embeddings, file | Yes, when API key is configured |
-| `POST` | `/reset-catalogue` | Wipe entire catalogue | Yes, when API key is configured |
+| `POST` | `/reset-catalogue` | Wipe entire catalogue. Only from the computer the server runs on, at `localhost` | Yes, when API key is configured |
 
 \* “Auth required when configured” means: if `WAVEID_API_KEY` is set on the server, protected routes reject requests without a valid `X-API-Key` header.
 
@@ -336,7 +336,7 @@ When you upload a clip and click **Identify**:
 
 ### Step 1 — Frontend
 
-`QueryPage` calls `queryClip(file)` → `POST /query` with the audio file, or with a WAV of what the microphone heard (`lib/microphone.ts`).
+`QueryPage` calls `queryClip(file)` → `POST /query` with the WAV, MP3, M4A or AU file, or with a WAV of what the microphone heard (`lib/microphone.ts`).
 
 ### Step 2 — Backend
 

@@ -19,27 +19,24 @@ from pydub import AudioSegment
 
 
 _BLOCK_FRAMES = 1 << 20
+# What ffmpeg calls the formats it decodes. The name of the format is given so that a file
+# can't pass itself off as another, such as a playlist that opens other files.
+_FFMPEG_FORMS = {".mp3": "mp3", ".m4a": "mov"}
 
 
 def _describe(seconds: float) -> str:
     return f"{seconds / 60:g} minutes" if seconds >= 60 else f"{seconds:g} seconds"
 
 
-# What ffmpeg calls the formats it decodes here. It is told which, so that a file that
-# only claims to be one of them is not opened as something else.
-_FFMPEG_FORMATS = {".mp3": "mp3", ".m4a": "mp4"}
-
-
 def _ffmpeg_to_wav(source: Path, target: Path, start: float, seconds: float | None) -> None:
     """Decode to 16-bit WAV at the file's own rate and channels, ``seconds`` at most."""
-    form = _FFMPEG_FORMATS[source.suffix.lower()]
-    opened = ["-f", form, "-i", str(source)]
-    jump = ["-ss", str(start)] if start else []
+    form = _FFMPEG_FORMS[source.suffix.lower()]
     command = [AudioSegment.converter, "-v", "error", "-y"]
-    # An M4A lists where every moment is, so ffmpeg can go straight to one. In an MP3 it
-    # would have to guess, so there it decodes up to it.
-    command += jump + opened if form == "mp4" else opened + jump
-    command += ["-vn", "-acodec", "pcm_s16le"]
+    # An M4A lists where each moment is, so ffmpeg can go straight there. It would only
+    # guess in an MP3, which it has to decode up to it.
+    seek = ["-ss", str(start)]
+    command += [*(seek if form == "mov" else []), "-f", form, "-i", str(source)]
+    command += [*(seek if form != "mov" else []), "-vn", "-acodec", "pcm_s16le"]
     if seconds is not None:
         command += ["-t", str(seconds)]
     if subprocess.run([*command, str(target)], capture_output=True).returncode:
@@ -79,8 +76,8 @@ def excerpt_wav(path: Path, start: float, seconds: float) -> bytes:
             sf.write(out, samples, audio.samplerate, format="WAV", subtype="PCM_16")
         return out.getvalue()
     except sf.LibsndfileError as exc:
-        # libsndfile can't read M4A, and older versions of it no MP3 either.
-        if path.suffix.lower() not in _FFMPEG_FORMATS:
+        # It can't read M4A, and older versions can't read MP3.
+        if path.suffix.lower() not in _FFMPEG_FORMS:
             raise ValueError("Could not decode the audio file.") from exc
     with tempfile.TemporaryDirectory(prefix="waveid_audio_") as folder:
         target = Path(folder) / "excerpt.wav"
@@ -118,7 +115,7 @@ def load_audio_from_bytes(
     ext = Path(filename).suffix.lower()
     if ext in (".wav", ".au"):
         waveform, sr = _read_waveform(io.BytesIO(contents), mono, max_duration_seconds)
-    elif ext in _FFMPEG_FORMATS:
+    elif ext in _FFMPEG_FORMS:
         # ffmpeg decodes these to a temporary WAV. It stops just past the limit, so that
         # a small file holding hours of audio is not decoded in full.
         with tempfile.TemporaryDirectory(prefix="waveid_audio_") as folder:

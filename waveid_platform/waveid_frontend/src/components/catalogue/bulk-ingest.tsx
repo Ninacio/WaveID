@@ -5,9 +5,8 @@ import { toast } from "sonner"
 
 import { cn, newId } from "@/lib/utils"
 import { ingestTrack } from "@/lib/api"
-import { isAudioFile, KINDS, PICKABLE } from "@/lib/audio-files"
 import { HOUSE_FIGURE } from "@/lib/chladni"
-import { count, formatBytes, trackName } from "@/lib/format"
+import { ACCEPTED, count, formatBytes, trackName } from "@/lib/format"
 import { Plate } from "@/components/lab/plate"
 import { Button } from "@/components/ui/button"
 // The server's limits for reference tracks (see config.py).
@@ -25,10 +24,9 @@ interface QueueItem {
 }
 
 function validate(file: File): string | null {
-  if (!isAudioFile(file)) {
-    const ext = /\.[^.]+$/.exec(file.name)?.[0].toLowerCase()
-    return `WaveID can't read ${ext ?? "files without an extension"}. Use ${KINDS}.`
-  }
+  const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase()
+  if (!ACCEPTED.includes(ext))
+    return `WaveID can't read ${ext || "files without an extension"}. Use WAV, MP3, M4A or AU.`
   if (file.size === 0) return "This file is empty."
   if (file.size > MAX_MB * 1024 * 1024) return `Larger than ${MAX_MB} MB.`
   return null
@@ -139,7 +137,7 @@ export function BulkIngest() {
             ref={inputRef}
             type="file"
             multiple
-            accept={PICKABLE}
+            accept={ACCEPTED.join(",")}
             className="hidden"
             onChange={(e) => {
               addFiles(e.target.files)
@@ -152,7 +150,7 @@ export function BulkIngest() {
                 {dragActive ? "Let go" : running ? "Adding songs" : "Add songs"}
               </h2>
               <p className="text-sm">
-                Drop {KINDS} files, up to {MAX_MB} MB and {MAX_MINUTES} minutes each
+                Drop WAV, MP3, M4A or AU files, up to {MAX_MB} MB and {MAX_MINUTES} minutes each
               </p>
             </div>
             <Button
