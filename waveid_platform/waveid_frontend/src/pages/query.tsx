@@ -13,6 +13,7 @@ import {
   type MixResponse,
   type QueryResponse,
 } from "@/lib/api"
+import { KINDS } from "@/lib/audio-files"
 import { keepSound, wantsSound } from "@/lib/listen-along"
 import { clearPendingClip, pendingClip } from "@/lib/pending-clip"
 import { MIX_SECONDS } from "@/lib/mix-scan"
@@ -233,7 +234,16 @@ export function QueryPage() {
       {mode === "catalogue" ? (
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-12">
           <div className="space-y-4">
-            <FileDropzone file={file} onFile={setFile} playing={playing} className="min-h-104" />
+            <FileDropzone
+              file={file}
+              onFile={setFile}
+              onHeard={(clip) => {
+                setFile(clip)
+                check(clip)
+              }}
+              playing={playing}
+              className="min-h-104"
+            />
             {file && (
               <>
                 <WaveformPlayer file={file} onPlaying={setPlaying} />
@@ -320,7 +330,7 @@ export function QueryPage() {
                 <>
                   <FileDropzone
                     title="Drop a whole track here"
-                    hint="WAV, MP3 or AU, up to 150 MB"
+                    hint={`${KINDS}, up to 150 MB`}
                     file={globalFile}
                     onFile={setGlobalFile}
                     disabled={globalPending}

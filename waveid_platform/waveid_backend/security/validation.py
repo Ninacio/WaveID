@@ -5,15 +5,19 @@ Input validation and sanitisation for uploads and path parameters.
 from __future__ import annotations
 
 import re
+import unicodedata
 from pathlib import PurePosixPath
 
 from fastapi import HTTPException, UploadFile
 
 from ..config import ALLOWED_EXTENSIONS, MAX_FILENAME_LENGTH, MAX_UPLOAD_MB
 
-# Safe filename: alphanumerics plus common punctuation in music titles.
-# Path separators and null bytes are stripped before this check.
-_SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._\- '(),&+#!]+$")
+# Names are only shown and saved as text, never used as a path, so any script and any
+# printable sign may be in one. These kinds can't be seen, or make a name read as another:
+# control and formatting characters, broken or unassigned ones, and line separators.
+_HIDDEN_KINDS = {"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"}
+# Formatting characters that several scripts and many emoji can't be written without.
+_JOINERS = {"\u200c", "\u200d"}
 # track_id values are uuid4().hex (32 lowercase hex chars).
 _TRACK_ID_RE = re.compile(r"^[a-f0-9]{32}$")
 
@@ -22,6 +26,7 @@ _MAGIC_SIGNATURES: dict[str, tuple[bytes, ...]] = {
     ".wav": (b"RIFF",),
     ".mp3": (b"ID3", b"\xff\xfb", b"\xff\xf3", b"\xff\xf2", b"\xff\xfa"),
     ".au": (b".snd",),
+    ".m4a": (b"ftyp",),
 }
 
 
@@ -30,8 +35,9 @@ def sanitize_filename(raw: str | None) -> str:
     if not raw or not raw.strip():
         raise HTTPException(status_code=400, detail="Filename is required.")
 
-    # Strip path components and null bytes.
-    name = PurePosixPath(raw.replace("\x00", "").strip()).name
+    # Strip path components and null bytes. Macs send an accent apart from its letter.
+    plain = raw.replace("\x00", "").replace("\\", "/").strip()
+    name = unicodedata.normalize("NFC", PurePosixPath(plain).name)
     if not name or name in {".", ".."}:
         raise HTTPException(status_code=400, detail="Invalid filename.")
 
@@ -41,7 +47,7 @@ def sanitize_filename(raw: str | None) -> str:
             detail=f"Filename exceeds maximum length of {MAX_FILENAME_LENGTH} characters.",
         )
 
-    if not _SAFE_FILENAME_RE.match(name):
+    if any(unicodedata.category(c) in _HIDDEN_KINDS and c not in _JOINERS for c in name):
         raise HTTPException(
             status_code=400,
             detail="Filename contains disallowed characters.",
@@ -71,6 +77,9 @@ def _matches_magic(contents: bytes, ext: str) -> bool:
     for sig in signatures:
         if ext == ".wav":
             if contents[:4] == b"RIFF" and len(contents) >= 12 and contents[8:12] == b"WAVE":
+                return True
+        elif ext == ".m4a":  # the size of the first part comes before its name
+            if contents[4:8] == sig:
                 return True
         elif contents[: len(sig)] == sig:
             return True

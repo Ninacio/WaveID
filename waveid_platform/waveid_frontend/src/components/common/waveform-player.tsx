@@ -23,7 +23,8 @@ async function download(src: string, signal: AbortSignal): Promise<File> {
   const response = await fetch(src, { signal })
   if (!response.ok) throw new Error("Could not load audio.")
   const sound = await response.blob()
-  return new File([sound], sound.type.includes("wav") ? "track.wav" : "track", { type: sound.type })
+  const kind = sound.type.includes("wav") ? ".wav" : sound.type.includes("mp4") ? ".m4a" : ""
+  return new File([sound], `track${kind}`, { type: sound.type })
 }
 
 export function WaveformPlayer({

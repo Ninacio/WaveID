@@ -1,6 +1,7 @@
 import { useRef, useState } from "react"
 
 import { audioLevel } from "@/lib/audio"
+import { KINDS } from "@/lib/audio-files"
 import { DESK } from "@/lib/desk-figures"
 import { volume } from "@/lib/preferences"
 import { PageHeader } from "@/components/common/page-header"
@@ -97,8 +98,7 @@ export function SettingsPage() {
       </div>
 
       <p className="text-sm text-muted-foreground">
-        Uploads can be WAV, MP3 or AU files of up to 150 MB and 60 minutes. For developers, there
-        are{" "}
+        Uploads can be {KINDS} files of up to 150 MB and 60 minutes. For developers, there are{" "}
         <a
           href="/docs"
           target="_blank"

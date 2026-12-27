@@ -3,17 +3,22 @@
 import asyncio
 import io
 import json
+import subprocess
+import unicodedata
 import wave
 
 import numpy as np
 import pytest
 import soundfile as sf
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from pydub import AudioSegment
 
 from scripts.isolated_index import isolated_index
 from tests.test_song_details import tag, text
 from waveid_backend import main
 from waveid_backend.middleware.frontend import built_files
+from waveid_backend.security.validation import sanitize_filename
 from waveid_backend.services import catalogue, landmarks, search
 
 # Not used as a context manager, so startup (which can wipe the catalogue) never runs.
@@ -232,6 +237,96 @@ def test_au_files_can_be_added_and_queried():
 
     assert best["track_id"] == added.json()["track_id"]
     assert best["position"]["start"] == pytest.approx(5, abs=0.5)
+
+
+def _m4a(samples: np.ndarray, folder) -> bytes:
+    """What a phone's recorder saves."""
+    (folder / "in.wav").write_bytes(_wav(samples))
+    command = [AudioSegment.converter, "-v", "error", "-y", "-i", str(folder / "in.wav")]
+    subprocess.run([*command, "-c:a", "aac", "-b:a", "64k", str(folder / "out.m4a")], check=True)
+    return (folder / "out.m4a").read_bytes()
+
+
+def test_a_phone_recording_finds_its_song(tmp_path):
+    song = _song(1)
+    first = _upload(song, "first.wav")
+    _upload(_song(2), "second.wav")
+    clip = _m4a(song[4 * RATE : 14 * RATE], tmp_path)
+
+    body = client.post("/query", files={"file": ("New Recording 5.m4a", clip, "audio/mp4")}).json()
+
+    assert body["query_duration"] == pytest.approx(10, abs=0.2)
+    assert body["matches"][0]["track_id"] == first
+    assert body["confidence_label"] == "high"
+    assert body["matches"][0]["position"]["start"] == pytest.approx(4, abs=0.1)
+
+
+def test_a_phone_recording_can_be_added_and_played(tmp_path):
+    song = _song(1)
+    added = client.post(
+        "/ingest-track", files={"file": ("Ada - Live.m4a", _m4a(song, tmp_path), "audio/x-m4a")}
+    )
+    assert added.status_code == 200, added.text
+    track_id = added.json()["track_id"]
+    [track] = client.get("/catalogue").json()
+    assert (track["title"], track["artist"]) == ("Live", "Ada")
+
+    whole = client.get(f"/catalogue/{track_id}/audio")
+    assert whole.headers["content-type"] == "audio/mp4"
+    part = client.get(f"/catalogue/{track_id}/audio", params={"start": 8, "duration": 3})
+    heard, rate = sf.read(io.BytesIO(part.content), dtype="float32")
+    assert (rate, heard.size / rate) == (RATE, pytest.approx(3, abs=0.05))
+    # The same music as at 8 s, to a few ms.
+    around = song[8 * RATE - 160 : 11 * RATE]
+    lag = int(np.argmax(np.correlate(around, heard[: 2 * RATE], mode="valid"))) - 160
+    assert abs(lag) < 0.01 * RATE
+
+
+def test_other_files_called_m4a_are_refused():
+    answer = client.post("/query", files={"file": ("clip.m4a", _wav(_song(1)), "audio/mp4")})
+
+    assert answer.status_code == 400
+    assert answer.json()["detail"] == "File content does not match the declared audio format."
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Beyoncé – Déjà Vu.wav",
+        "아이유 - 좋은 날.wav",
+        "宇多田ヒカル「First Love」.wav",
+        "Кино — Группа крови [Live].wav",
+        "نمی\u200cدانم.wav",
+        "What's Up? 100% [50-50 mix].wav",
+    ],
+)
+def test_names_in_any_language_are_kept(name):
+    track_id = _upload(_song(1, 5), name)
+
+    assert catalogue.get_track(track_id)["filename"] == name
+
+
+def test_a_name_from_a_mac_is_joined_up():
+    # It sends an accent apart from its letter, and a Korean syllable in pieces.
+    _upload(_song(1, 5), unicodedata.normalize("NFD", "Déjà 좋은.wav"))
+
+    assert [t["filename"] for t in client.get("/catalogue").json()] == ["Déjà 좋은.wav"]
+
+
+@pytest.mark.parametrize("name", ["a\u202evaw.wav", "a\tb.wav", "a\u2028b.wav", "a\ue000.wav"])
+def test_names_with_hidden_characters_are_refused(name):
+    with pytest.raises(HTTPException) as refused:
+        sanitize_filename(name)
+    assert refused.value.status_code == 400
+
+
+@pytest.mark.parametrize("name", ["../../etc/clip.wav", "C:\\music\\clip.wav", "/clip.wav", "cl\0ip.wav"])
+def test_only_the_last_part_of_a_path_is_kept(name):
+    assert sanitize_filename(name) == "clip.wav"
+
+
+def test_only_the_app_itself_may_use_the_microphone():
+    assert "microphone=(self)" in client.get("/health").headers["permissions-policy"]
 
 
 def test_upload_is_prepared_off_the_event_loop(monkeypatch):

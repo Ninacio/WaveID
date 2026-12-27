@@ -73,7 +73,7 @@ uvicorn waveid_backend.main:app --reload --host 0.0.0.0 --port 8000
 
 ### 4. Query with a clip
 
-Upload a short audio clip (WAV, MP3, or AU) that matches one of the ingested tracks (or a transformed variant):
+Upload a short audio clip (WAV, MP3, M4A, or AU) that matches one of the ingested tracks (or a transformed variant):
 
 ```bash
 curl -X POST "http://localhost:8000/query" \
@@ -82,6 +82,8 @@ curl -X POST "http://localhost:8000/query" \
 ```
 
 The response lists top-k matched tracks with similarity scores.
+
+In the web UI you can also press **Listen** to record what is playing near you. Browsers only allow the microphone on `localhost` or over HTTPS, so on a phone that opens the app over plain HTTP, make a recording with the phone's own recorder and choose that file instead.
 
 ### 5. Verify the catalogue
 
@@ -161,7 +163,7 @@ curl "http://localhost:8000/health"
 
 ### `POST /ingest-track`
 
-Ingest a reference track. Upload an audio file (WAV, MP3, or AU). The file is segmented, embedded, and added to the catalogue. Max file size: 150 MB; max duration: 60 minutes. An hour of MP3 fits at up to 320 kbit/s; an hour of CD-quality WAV does not, so convert it first.
+Ingest a reference track. Upload an audio file (WAV, MP3, M4A, or AU). Its name can be in any language. The file is segmented, embedded, and added to the catalogue. Max file size: 150 MB; max duration: 60 minutes. An hour of MP3 fits at up to 320 kbit/s; an hour of CD-quality WAV does not, so convert it first.
 
 Adding an hour-long track took about half a minute and up to 2.5 GB of memory on a 4-core machine, and the server answers nothing else meanwhile. Each query that compares a clip with such a track takes several seconds, and the list of songs in a mix takes far longer. To change the limits, see `.env.example`.
 

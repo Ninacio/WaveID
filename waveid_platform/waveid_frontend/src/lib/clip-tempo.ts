@@ -1,4 +1,5 @@
 import { afterTags, cutWav } from "@/lib/cut"
+import { cutM4a } from "@/lib/mp4"
 import { TEMPO_RATE } from "@/lib/tempo"
 
 /** Reads the tempo of one part of a clip, without decoding the rest: an hour of music
@@ -21,10 +22,12 @@ async function roughCut(file: File, at: number) {
  * steady beat there, or the browser can't read the file. */
 export async function clipTempo(file: File, at: number): Promise<number | null> {
   try {
-    const wav = /\.wav$/i.test(file.name)
-    const cut = wav
-      ? await cutWav(file, (total) => Math.min(at * total, total - SECONDS), SECONDS)
-      : await roughCut(file, at)
+    const place = (total: number) => Math.min(at * total, total - SECONDS)
+    const cut = /\.wav$/i.test(file.name)
+      ? await cutWav(file, place, SECONDS)
+      : /\.m4a$/i.test(file.name)
+        ? await cutM4a(file, place, SECONDS)
+        : await roughCut(file, at)
     if (!cut) return null
     const share = "share" in cut ? cut.share : 0
     const decoded = await new OfflineAudioContext(1, 1, TEMPO_RATE).decodeAudioData(cut.bytes)

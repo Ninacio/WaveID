@@ -402,6 +402,7 @@ _AUDIO_MEDIA_TYPES = {
     ".mp3": "audio/mpeg",
     ".wav": "audio/wav",
     ".au": "audio/basic",
+    ".m4a": "audio/mp4",
 }
 
 

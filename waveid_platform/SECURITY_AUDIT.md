@@ -17,8 +17,8 @@ This document records security controls implemented in WaveID and remaining vuln
 - Frontend (`static/index.html`) contains **no secrets**; API keys must never be embedded client-side.
 
 ### 3. Input validation and payload limits
-- **Filename sanitisation**: basename only, no path traversal, no null bytes, allowed character whitelist, max length.
-- **Extension whitelist**: `.wav`, `.mp3`, `.au` only.
+- **Filename sanitisation**: basename only, no path traversal, no null bytes, no control, invisible or direction-changing characters, max length. Letters of any language are allowed, because a name is only shown and stored as text; files are saved under the track ID.
+- **Extension whitelist**: `.wav`, `.mp3`, `.m4a`, `.au` only.
 - **Magic-byte validation**: file content must match declared format (not extension alone).
 - **Bounded upload reads**: streaming read with hard size cap (`WAVEID_MAX_UPLOAD_MB`).
 - **Empty file rejection**.
@@ -36,7 +36,7 @@ This document records security controls implemented in WaveID and remaining vuln
 - `X-Content-Type-Options: nosniff`
 - `X-Frame-Options: DENY`
 - `Referrer-Policy: strict-origin-when-cross-origin`
-- `Permissions-Policy` restricting camera/microphone/geolocation
+- `Permissions-Policy` that blocks the camera and geolocation, and allows the microphone to the app itself only
 - Content-Security-Policy for the static UI
 
 ### 6. Optional CORS lockdown

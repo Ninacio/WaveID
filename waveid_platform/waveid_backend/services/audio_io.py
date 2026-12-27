@@ -25,10 +25,21 @@ def _describe(seconds: float) -> str:
     return f"{seconds / 60:g} minutes" if seconds >= 60 else f"{seconds:g} seconds"
 
 
-def _ffmpeg_to_wav(source: Path, target: Path, form: str, start: float, seconds: float | None) -> None:
+# What ffmpeg calls the formats it decodes here. It is told which, so that a file that
+# only claims to be one of them is not opened as something else.
+_FFMPEG_FORMATS = {".mp3": "mp3", ".m4a": "mp4"}
+
+
+def _ffmpeg_to_wav(source: Path, target: Path, start: float, seconds: float | None) -> None:
     """Decode to 16-bit WAV at the file's own rate and channels, ``seconds`` at most."""
-    command = [AudioSegment.converter, "-v", "error", "-y", "-f", form, "-i", str(source)]
-    command += ["-vn", "-acodec", "pcm_s16le", "-ss", str(start)]
+    form = _FFMPEG_FORMATS[source.suffix.lower()]
+    opened = ["-f", form, "-i", str(source)]
+    jump = ["-ss", str(start)] if start else []
+    command = [AudioSegment.converter, "-v", "error", "-y"]
+    # An M4A lists where every moment is, so ffmpeg can go straight to one. In an MP3 it
+    # would have to guess, so there it decodes up to it.
+    command += jump + opened if form == "mp4" else opened + jump
+    command += ["-vn", "-acodec", "pcm_s16le"]
     if seconds is not None:
         command += ["-t", str(seconds)]
     if subprocess.run([*command, str(target)], capture_output=True).returncode:
@@ -68,11 +79,12 @@ def excerpt_wav(path: Path, start: float, seconds: float) -> bytes:
             sf.write(out, samples, audio.samplerate, format="WAV", subtype="PCM_16")
         return out.getvalue()
     except sf.LibsndfileError as exc:
-        if path.suffix.lower() != ".mp3":  # older versions of libsndfile can't read MP3
+        # libsndfile can't read M4A, and older versions of it no MP3 either.
+        if path.suffix.lower() not in _FFMPEG_FORMATS:
             raise ValueError("Could not decode the audio file.") from exc
     with tempfile.TemporaryDirectory(prefix="waveid_audio_") as folder:
         target = Path(folder) / "excerpt.wav"
-        _ffmpeg_to_wav(path, target, "mp3", start, seconds)
+        _ffmpeg_to_wav(path, target, start, seconds)
         return target.read_bytes()
 
 
@@ -102,18 +114,18 @@ def load_audio_from_bytes(
     if not contents:
         raise ValueError("Uploaded file is empty.")
 
-    # Decode the file bytes into a waveform, handling MP3 separately
+    # Decode the file bytes into a waveform, handling MP3 and M4A separately
     ext = Path(filename).suffix.lower()
     if ext in (".wav", ".au"):
         waveform, sr = _read_waveform(io.BytesIO(contents), mono, max_duration_seconds)
-    elif ext == ".mp3":
-        # ffmpeg decodes MP3 to a temporary WAV. It stops just past the limit, so that
+    elif ext in _FFMPEG_FORMATS:
+        # ffmpeg decodes these to a temporary WAV. It stops just past the limit, so that
         # a small file holding hours of audio is not decoded in full.
         with tempfile.TemporaryDirectory(prefix="waveid_audio_") as folder:
-            source, target = Path(folder) / "in.mp3", Path(folder) / "out.wav"
+            source, target = Path(folder) / f"in{ext}", Path(folder) / "out.wav"
             source.write_bytes(contents)
             cap = None if max_duration_seconds is None else max_duration_seconds + 1
-            _ffmpeg_to_wav(source, target, "mp3", 0, cap)
+            _ffmpeg_to_wav(source, target, 0, cap)
             waveform, sr = _read_waveform(target, mono, max_duration_seconds)
     else:
         raise ValueError(f"Unsupported file extension: {ext}")

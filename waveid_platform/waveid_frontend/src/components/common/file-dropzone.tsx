@@ -1,28 +1,27 @@
-import { useRef, useState } from "react"
-import { X } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { Mic, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { audioLevel } from "@/lib/audio"
+import { isAudioFile, KINDS, PICKABLE } from "@/lib/audio-files"
 import { BRASS, figureFor, groundFor, HOUSE_FIGURE } from "@/lib/chladni"
 import { formatBytes } from "@/lib/format"
+import { LEAST } from "@/lib/microphone"
+import { useMicrophone } from "@/lib/use-microphone"
 import { cn } from "@/lib/utils"
+import { formatTime } from "@/lib/verdict"
 import { Plate } from "@/components/lab/plate"
 import { Button } from "@/components/ui/button"
 
-const ACCEPTED = [".wav", ".mp3", ".au"]
-
-export function isAudioFile(file: File): boolean {
-  return ACCEPTED.some((extension) => file.name.toLowerCase().endsWith(extension))
-}
-
 /** The plate you drop a clip onto. The sand jumps while a file hangs over it, and
- * settles into a figure once one lands. */
+ * settles into a figure once one lands. It can also listen, and then dances to the room. */
 export function FileDropzone({
   file,
   onFile,
+  onHeard,
   disabled,
   title = "Drop a clip here",
-  hint = "WAV, MP3 or AU, up to 150 MB and 60 minutes",
+  hint = `${KINDS}, up to 150 MB and 60 minutes`,
   playing = false,
   onOver,
   className,
@@ -30,6 +29,8 @@ export function FileDropzone({
 }: {
   file: File | null
   onFile: (file: File | null) => void
+  /** Offers to listen through the microphone, and is given what it heard. */
+  onHeard?: (clip: File) => void
   disabled?: boolean
   title?: string
   hint?: string
@@ -49,10 +50,25 @@ export function FileDropzone({
     onOver?.(now)
   }
 
+  const microphone = useMicrophone((clip) => onHeard?.(clip))
+  const { state, seconds, silent, problem } = microphone
+  const busy = disabled || state !== "off"
+  const enough = seconds >= LEAST
+  // The button that was pressed is gone, so the keyboard goes to the one in its place.
+  const done = useRef<HTMLButtonElement>(null)
+  const listen = useRef<HTMLButtonElement>(null)
+  const before = useRef(state)
+  useEffect(() => {
+    if (before.current === state) return
+    before.current = state
+    if (state === "off") listen.current?.focus()
+    else done.current?.focus()
+  }, [state])
+
   const pick = (picked: File | undefined) => {
     if (!picked) return
     if (isAudioFile(picked)) onFile(picked)
-    else toast.error("WaveID can't read that file. Use a WAV, MP3 or AU.")
+    else toast.error(`WaveID can't read that file. Use ${KINDS}.`)
   }
 
   const controls = (
@@ -60,29 +76,73 @@ export function FileDropzone({
       <input
         ref={input}
         type="file"
-        accept={ACCEPTED.join(",")}
+        accept={PICKABLE}
         className="hidden"
         onChange={(event) => {
           pick(event.target.files?.[0])
           // So picking the same file again still counts as a change.
           event.target.value = ""
         }}
-        disabled={disabled}
+        disabled={busy}
       />
       <div
-        className="relative m-3 flex w-full items-center justify-between gap-3 rounded-lg p-3 pl-5"
+        className={cn(
+          "relative m-3 flex w-full items-center justify-between gap-3 rounded-lg p-3 pl-5",
+          onHeard && !file && "flex-wrap"
+        )}
         style={{ backgroundColor: "inherit" }}
       >
-        <div data-clear className="min-w-0">
-          <p
-            key={file?.name ?? title}
-            className={cn("swap-in text-xl font-semibold", file && "truncate")}
-          >
-            {over ? "Let go" : (file?.name ?? title)}
-          </p>
-          <p className="text-sm">{file ? formatBytes(file.size) : hint}</p>
-        </div>
-        {file ? (
+        {state !== "off" ? (
+          <div data-clear className="min-w-0 flex-1 basis-56">
+            <p className="text-xl font-semibold tabular-nums">
+              <span role="status">
+                {state === "asking" ? "Waiting for the microphone" : "Listening"}
+              </span>
+              {state === "listening" && ` ${formatTime(seconds)}`}
+            </p>
+            <p className="text-sm" role="status">
+              {state === "asking"
+                ? "Allow it if your browser asks."
+                : silent
+                  ? "Nothing is coming through. Check the microphone."
+                  : "Ten seconds of a song, or up to ten minutes of a set."}
+            </p>
+          </div>
+        ) : (
+          <div data-clear className={cn("min-w-0", onHeard && !file && "flex-1 basis-56")}>
+            <p
+              key={file?.name ?? title}
+              className={cn("swap-in text-xl font-semibold", file && "truncate")}
+            >
+              {over ? "Let go" : (file?.name ?? title)}
+            </p>
+            <p className="text-sm" role={problem && !file ? "alert" : undefined}>
+              {file ? formatBytes(file.size) : (problem ?? hint)}
+            </p>
+          </div>
+        )}
+        {state !== "off" ? (
+          <div className="flex items-center gap-2">
+            {/* Not disabled at first: it holds the keyboard's place. */}
+            <Button
+              ref={done}
+              className="bg-ink text-white hover:bg-ink/85 focus-visible:outline-ink aria-disabled:opacity-45"
+              aria-disabled={!enough}
+              onClick={() => enough && microphone.finish()}
+            >
+              Find songs
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="hover:bg-black/10 focus-visible:outline-current"
+              onClick={microphone.cancel}
+              aria-label="Stop listening"
+            >
+              <X />
+            </Button>
+          </div>
+        ) : file ? (
           <Button
             variant="ghost"
             size="icon"
@@ -94,15 +154,29 @@ export function FileDropzone({
             <X />
           </Button>
         ) : (
-          <Button
-            className={cn(
-              !children && "bg-ink text-white hover:bg-ink/85 focus-visible:outline-ink"
+          <div className="flex flex-wrap items-center gap-2">
+            {onHeard && (
+              <Button
+                ref={listen}
+                variant="ghost"
+                className="border border-current hover:bg-black/10 focus-visible:outline-current"
+                onClick={() => void microphone.start()}
+                disabled={disabled}
+              >
+                <Mic />
+                Listen
+              </Button>
             )}
-            onClick={() => input.current?.click()}
-            disabled={disabled}
-          >
-            Choose a file
-          </Button>
+            <Button
+              className={cn(
+                !children && "bg-ink text-white hover:bg-ink/85 focus-visible:outline-ink"
+              )}
+              onClick={() => input.current?.click()}
+              disabled={disabled}
+            >
+              Choose a file
+            </Button>
+          </div>
         )}
       </div>
     </>
@@ -118,11 +192,11 @@ export function FileDropzone({
         const { x, y } = pressed.current
         const still = Math.hypot(event.clientX - x, event.clientY - y) < 6
         const onControl = (event.target as HTMLElement).closest("button, input")
-        if (still && !onControl && !file && !disabled) input.current?.click()
+        if (still && !onControl && !file && !busy) input.current?.click()
       }}
       onDragOver={(event) => {
         event.preventDefault()
-        if (!disabled) setOver(true)
+        if (!busy) setOver(true)
       }}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false)
@@ -130,14 +204,14 @@ export function FileDropzone({
       onDrop={(event) => {
         event.preventDefault()
         setOver(false)
-        if (!disabled) pick(event.dataTransfer.files[0])
+        if (!busy) pick(event.dataTransfer.files[0])
       }}
     >
       {children ? (
         <div
           className={cn(
             "rounded-xl border-2 border-dashed border-input transition-[border-color,scale] duration-300",
-            !file && !disabled && "cursor-pointer hover:border-current",
+            !file && !busy && "cursor-pointer hover:border-current",
             over && "scale-[1.015] border-current",
             className
           )}
@@ -151,11 +225,11 @@ export function FileDropzone({
           ground={file ? groundFor(file.name) : BRASS}
           grains={7000}
           agitation={disabled || over ? 1 : 0}
-          level={audioLevel}
-          playing={playing}
+          level={microphone.level ?? audioLevel}
+          playing={playing || state === "listening"}
           className={cn(
             "flex min-h-80 items-end rounded-xl transition-[background-color,scale] duration-300",
-            !file && !disabled && "cursor-pointer",
+            !file && !busy && "cursor-pointer",
             over && "scale-[1.015]",
             className
           )}

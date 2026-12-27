@@ -1,6 +1,7 @@
 datasets/
 *.wav
 *.mp3
+*.m4a
 
 # Secrets and local environment (never commit)
 .env

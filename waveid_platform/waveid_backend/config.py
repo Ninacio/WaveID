@@ -53,7 +53,8 @@ MAX_REFERENCE_UPLOAD_MB = int(
     os.getenv("WAVEID_MAX_REFERENCE_UPLOAD_MB", str(max(150, MAX_UPLOAD_MB)))
 )
 MAX_FILENAME_LENGTH = int(os.getenv("WAVEID_MAX_FILENAME_LENGTH", "255"))
-ALLOWED_EXTENSIONS = {".wav", ".mp3", ".au"}
+# .m4a is what phones record.
+ALLOWED_EXTENSIONS = {".wav", ".mp3", ".au", ".m4a"}
 
 # Embedding defaults
 EMBEDDING_DIM = int(os.getenv("WAVEID_EMBEDDING_DIM", "128"))
