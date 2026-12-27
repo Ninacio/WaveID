@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { Mic, X } from "lucide-react"
 import { toast } from "sonner"
 
+import type { QueryResponse } from "@/lib/api"
 import { audioLevel } from "@/lib/audio"
 import { BRASS, figureFor, groundFor, HOUSE_FIGURE } from "@/lib/chladni"
 import { ACCEPTED, formatBytes } from "@/lib/format"
@@ -11,6 +12,7 @@ import { useMicrophone } from "@/lib/use-microphone"
 import { cn } from "@/lib/utils"
 import { formatTime } from "@/lib/verdict"
 import { Plate } from "@/components/lab/plate"
+import { Segmented } from "@/components/lab/segmented"
 import { Button } from "@/components/ui/button"
 
 export function isAudioFile(file: File): boolean {
@@ -33,8 +35,9 @@ export function FileDropzone({
 }: {
   file: File | null
   onFile: (file: File | null) => void
-  /** Offers to listen through the microphone, and is given what it heard. */
-  onHeard?: (clip: File) => void
+  /** Offers to listen through the microphone, and is given what it heard, with the answer if
+   * there already is a sure one. */
+  onHeard?: (clip: File, result?: QueryResponse) => void
   disabled?: boolean
   title?: string
   hint?: string
@@ -54,8 +57,8 @@ export function FileDropzone({
     onOver?.(now)
   }
 
-  const microphone = useMicrophone((clip) => onHeard?.(clip))
-  const { state, seconds, silent, problem, elsewhere } = microphone
+  const microphone = useMicrophone((clip, result) => onHeard?.(clip, result))
+  const { state, seconds, silent, unsure, problem, elsewhere, listenFor } = microphone
   const busy = disabled || state !== "off"
   const enough = seconds >= LEAST
   // The button that was pressed is gone, so the keyboard goes to the one in its place.
@@ -109,9 +112,13 @@ export function FileDropzone({
                 ? "Allow it if your browser asks."
                 : silent
                   ? "Nothing is coming through. Check the microphone."
-                  : seconds < SET_SECONDS
-                    ? `10 seconds is enough for a song. For a DJ set, keep going for at least ${SET_SECONDS}.`
-                    : `Enough for a DJ set. You can keep going for up to ${MOST / 60} minutes.`}
+                  : listenFor === "song"
+                    ? unsure
+                      ? "Not sure yet. It stops after a minute."
+                      : "It stops by itself once it's sure of the song."
+                    : seconds < SET_SECONDS
+                      ? `Keep going for at least ${SET_SECONDS} seconds.`
+                      : `Enough to find songs. You can keep going for up to ${MOST / 60} minutes.`}
             </p>
           </div>
         ) : (
@@ -128,25 +135,36 @@ export function FileDropzone({
           </div>
         )}
         {state !== "off" ? (
-          <div className="flex items-center gap-2">
-            {/* Not disabled at first: it holds the keyboard's place. */}
-            <Button
-              ref={done}
-              className="bg-ink text-white hover:bg-ink/85 focus-visible:outline-ink aria-disabled:opacity-45"
-              aria-disabled={!enough}
-              onClick={() => enough && microphone.finish()}
-            >
-              Find songs
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="hover:bg-black/10 focus-visible:outline-current"
-              onClick={microphone.cancel}
-              aria-label="Stop listening"
-            >
-              <X />
-            </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented
+              label="What to listen for"
+              value={listenFor}
+              onChange={microphone.listenTo}
+              options={[
+                { value: "song", label: "One song" },
+                { value: "set", label: "DJ set" },
+              ]}
+            />
+            <div className="flex items-center gap-2">
+              {/* Not disabled at first: it holds the keyboard's place. */}
+              <Button
+                ref={done}
+                className="bg-ink text-white hover:bg-ink/85 focus-visible:outline-ink aria-disabled:opacity-45"
+                aria-disabled={!enough}
+                onClick={() => enough && microphone.finish()}
+              >
+                Find songs
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="hover:bg-black/10 focus-visible:outline-current"
+                onClick={microphone.cancel}
+                aria-label="Stop listening"
+              >
+                <X />
+              </Button>
+            </div>
           </div>
         ) : file ? (
           <Button

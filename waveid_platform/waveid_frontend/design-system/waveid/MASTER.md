@@ -44,7 +44,9 @@ built on: a sound, however it is played, settles into something you can recognis
   over for a sure or likely match, and always say which of the two is playing.
 - **The plate can listen.** "Listen" on the plate for clips records through the microphone, and the
   sand there jumps to the room. Its loudness is measured against the loudest lately, so quiet music
-  moves the sand as well. The recording becomes a WAV and goes on like any other clip. It searches
+  moves the sand as well. The recording becomes a WAV and goes on like any other clip. For one song
+  it checks the latest part every few seconds and stops by itself, but only at a sure answer: never
+  name a song on the plate before that. For a DJ set it goes on until it is stopped. It searches
   the catalogue, so never say it knows any song. If the microphone can't be used, the plate says why
   and what to do, and on a phone it leads to the secure page. Keep it apart from "Listen along", which plays the sound of a check.
 - **Every match can be heard.** Each song found has its part of the clip above the same part of
@@ -107,7 +109,7 @@ colour that reads on it; use them as pairs.
 | Avatar on a page of sand | `components/query/stage.tsx` (`lib/listener.ts`, `lib/backdrop.ts`, beat in `lib/tempo.ts`) |
 | Avatar by itself, on empty pages | `components/lab/avatar.tsx`, `components/common/empty-state.tsx` |
 | Show at the top of the home page | `components/landing/hero.tsx` (`lib/showcase.ts`) |
-| Listening through the microphone | `components/common/file-dropzone.tsx` (`lib/use-microphone.ts`, `lib/microphone.ts`, `public/microphone.js`) |
+| Listening through the microphone | `components/common/file-dropzone.tsx` (`lib/use-microphone.ts`, `lib/keep-listening.ts`, `lib/microphone.ts`, `public/microphone.js`) |
 | Sound during a check | `components/query/listen-button.tsx` (`lib/listen-along.ts`, `lib/line-up.ts`, `lib/loudness.ts`, `lib/beat.ts`) |
 | Still figure | `components/lab/print.tsx` |
 | Record | `components/lab/vinyl.tsx` |

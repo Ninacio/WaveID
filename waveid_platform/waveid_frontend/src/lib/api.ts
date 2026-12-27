@@ -229,7 +229,7 @@ export function getTrackFileUrl(trackId: string): string {
   return `${API_BASE}/catalogue/${trackId}/audio`
 }
 
-export async function queryClip(file: File): Promise<QueryResponse> {
+export async function queryClip(file: File, signal?: AbortSignal): Promise<QueryResponse> {
   const form = new FormData()
   form.append("file", file)
   return handle(
@@ -237,6 +237,7 @@ export async function queryClip(file: File): Promise<QueryResponse> {
       method: "POST",
       headers: authHeaders(),
       body: form,
+      signal,
     })
   )
 }

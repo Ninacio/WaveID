@@ -2,7 +2,7 @@ import { useMemo, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
 
-import { getCatalogue } from "@/lib/api"
+import { getCatalogue, type QueryResponse } from "@/lib/api"
 import { count, formatDuration } from "@/lib/format"
 import { setPendingClip } from "@/lib/pending-clip"
 import { loadHistory } from "@/lib/query-history"
@@ -23,8 +23,8 @@ export function DashboardPage() {
   })
   // The newest in front.
   const tracks = useMemo(() => data?.toReversed() ?? [], [data])
-  const check = (clip: File) => {
-    setPendingClip(clip)
+  const check = (clip: File, result?: QueryResponse) => {
+    setPendingClip(clip, result)
     navigate("/query")
   }
   const seconds = tracks.reduce((sum, track) => sum + track.duration, 0)

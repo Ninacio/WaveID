@@ -144,12 +144,15 @@ export class Microphone {
    * The power keeps the noise of a room down and lets the beats jump. */
   level = () => (this.closed ? 0 : (this.loud / this.loudest) ** 1.6)
 
-  /** Lets go of the microphone and gives what it heard. */
-  stop(): File {
-    this.close()
-    return new File([wav(this.pieces, this.context.sampleRate)], nameNow(), { type: "audio/wav" })
+  /** The last `seconds` of what it heard, or all of it. It goes on listening. */
+  recording(seconds = Infinity): File {
+    const { sampleRate } = this.context
+    let from = this.pieces.length
+    for (let left = seconds * sampleRate; from > 0 && left > 0; ) left -= this.pieces[--from].length
+    return new File([wav(this.pieces.slice(from), sampleRate)], nameNow(), { type: "audio/wav" })
   }
 
+  /** Lets go of the microphone. */
   close() {
     if (this.closed) return
     this.closed = true

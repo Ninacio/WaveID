@@ -59,11 +59,14 @@ export function QueryPage() {
   if (listedFor !== openId) {
     setListedFor(openId)
     setHistory(loadHistory())
-    setResult(null)
+    // A check that came with its answer may have it before its address.
+    if (result?.id !== openId) setResult(null)
   }
 
   const catalogueMutation = useMutation({
-    mutationFn: ({ clip }: { id: string; clip: File }) => queryClip(clip),
+    // What was heard through the microphone may come with its answer.
+    mutationFn: async ({ clip, known }: { id: string; clip: File; known?: QueryResponse }) =>
+      known ?? queryClip(clip),
     onSuccess: (data, { id, clip }) => {
       setResult({ id, data, file: clip })
       void keepResult(id, clip, data)
@@ -74,11 +77,11 @@ export function QueryPage() {
   // A clip dropped on another page is checked as soon as this one opens.
   const { mutate } = catalogueMutation
   const check = useCallback(
-    (clip: File, replace = false) => {
+    (clip: File, known?: QueryResponse, replace = false) => {
       const id = newId()
       setParams({ check: id }, { replace })
       mutate(
-        { id, clip },
+        { id, clip, known },
         {
           // Back to the picker, unless the page has moved on to something else.
           onError: () => {
@@ -92,12 +95,13 @@ export function QueryPage() {
   )
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const clip = pendingClip()
-      if (!clip) return
+      const pending = pendingClip()
+      if (!pending) return
       clearPendingClip()
+      const { clip, result } = pending
       setFile(clip)
       // Back then returns to the page it was dropped on.
-      check(clip, true)
+      check(clip, result, true)
     })
     return () => window.clearTimeout(timer)
   }, [check])
@@ -236,9 +240,9 @@ export function QueryPage() {
             <FileDropzone
               file={file}
               onFile={setFile}
-              onHeard={(clip) => {
+              onHeard={(clip, result) => {
                 setFile(clip)
-                check(clip)
+                check(clip, result)
               }}
               playing={playing}
               className="min-h-104"
