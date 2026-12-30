@@ -334,7 +334,7 @@ function lay(slip: Slip): Sheet {
       if (found.artist) {
         sheet.block(sheet.wrap(found.artist, small, INNER - 52, 1), small, 17, INK, x)
       }
-      const details = [found.times, found.from, found.changes].filter(Boolean)
+      const details = [found.times, found.share, found.from, found.changes].filter(Boolean)
       sheet.block(details, small, 17, FAINT, x)
       sheet.y = Math.max(sheet.y, y + 42) + 14
     }
@@ -342,17 +342,23 @@ function lay(slip: Slip): Sheet {
   }
 
   sheet.fold()
-  const { outline, marks } = slip
+  const { outline } = slip
+  const [marks = [], ...under] = slip.marks
   if (outline?.length) {
     const top = sheet.y
     const tall = 46
     const step = INNER / outline.length
+    // Of a song under another one.
+    const low = 14
+    const lineAt = (line: number) => top + tall + 7 + line * (low + 3)
     sheet.add((on) => {
       // The colours of the songs, as on the timeline.
-      for (const { from, to, id } of marks) {
+      const colour = ({ from, to, id }: (typeof marks)[number], y: number, height: number) => {
         on.fillStyle = groundFor(id).plate
-        on.fillRect(EDGE + from * INNER, top - 4, Math.max(1, (to - from) * INNER - 1), tall + 8)
+        on.fillRect(EDGE + from * INNER, y, Math.max(1, (to - from) * INNER - 1), height)
       }
+      for (const mark of marks) colour(mark, top - 4, tall + 8)
+      under.forEach((row, line) => row.forEach((mark) => colour(mark, lineAt(line), low)))
       outline.forEach((loud, i) => {
         const at = (i + 0.5) / outline.length
         const mark = marks.find(({ from, to }) => at >= from && at < to)
@@ -361,7 +367,7 @@ function lay(slip: Slip): Sheet {
         on.fillRect(EDGE + i * step, top + (tall - height) / 2, step * 0.62, height)
       })
     })
-    sheet.y += tall + 12
+    sheet.y += tall + 12 + under.length * (low + 3)
   }
   const small = `500 13px ${TEXT}`
   const length = formatDuration(slip.duration)

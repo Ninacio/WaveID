@@ -29,6 +29,8 @@ const TRAILING = new RegExp(String.raw`[\s|\u2010-\u2015-]+[[(]?${CLOCK}[\])]?$`
 const NUMBERED =
   /^(?:#?\d{1,3}\s*[.)\]:](?!\d)\s*|#\d{1,3}\s+|\d{1,3}\t+|0\d\s*[-\u2010-\u2015]\s+)/
 const ALONGSIDE = /^(?:w\/|\+)\s*/i
+/** Under a tracklist that was exported here, each song's share of the clip. */
+const SHARES = /^share of the clip:\s*$/im
 const NAMELESS = /^(?:id|unknown|unknown track|unreleased id|\?+)$/i
 
 const seconds = (match: RegExpMatchArray) =>
@@ -70,6 +72,7 @@ function nameIn(line: string, times: number[]) {
 
 export function readTracklist(text: string): ReadList {
   const lines = text
+    .split(SHARES)[0]
     .split(/\r?\n/)
     .map((line) => line.replace(/^\ufeff/, "").trim())
     .filter(Boolean)

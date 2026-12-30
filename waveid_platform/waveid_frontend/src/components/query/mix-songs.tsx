@@ -3,6 +3,7 @@ import { ChevronDown, Loader2, Play } from "lucide-react"
 import { Link } from "react-router-dom"
 
 import type { MixSection } from "@/lib/api"
+import { coverageNotes, coverageOf, ofWhat, shareText, type Coverage } from "@/lib/coverage"
 import { useMixScan } from "@/lib/mix-scan"
 import { mixWords, pairsIn } from "@/lib/pairs"
 import { sectionPart } from "@/lib/parts"
@@ -53,6 +54,24 @@ function SongCompare({
   )
 }
 
+/** How much of the clip is known, and how much isn't. */
+function Total({ coverage }: { coverage: Coverage }) {
+  const { identified, unidentified } = coverage
+  return (
+    <div className="mt-5">
+      <p className="flex flex-wrap gap-x-6 gap-y-1 text-lg font-semibold tabular-nums">
+        <span>
+          {identified}% {ofWhat(coverage)} identified
+        </span>
+        <span className="text-muted-foreground">{unidentified}% unidentified</span>
+      </p>
+      <p className="mt-1 max-w-prose text-sm text-muted-foreground">
+        {coverageNotes(coverage).join(" ")}
+      </p>
+    </div>
+  )
+}
+
 export function MixSongs({
   scan,
   duration,
@@ -79,6 +98,8 @@ export function MixSongs({
   const mix = scan.data ?? scan.progress
   const sections = mix?.sections ?? NONE
   const pairs = useMemo(() => (mix ? pairsIn(mix) : []), [mix])
+  // Not while the scan goes on, when every figure would keep changing.
+  const coverage = useMemo(() => coverageOf(scan.data), [scan.data])
   const keys = useMemo(() => sectionKeys(sections), [sections])
   const list = useRef<HTMLElement>(null)
   // Whatever is there at the start was found before.
@@ -145,10 +166,12 @@ export function MixSongs({
               {scan.data?.done && <ScoreButton filename={file.name} mix={scan.data} />}
             </SetTimeline>
           )}
+          {coverage && <Total coverage={coverage} />}
           <ol className="mt-3 divide-y divide-border">
             {sections.map((s) => {
               const { name, artist } = nameSong(s.track_id, s.filename)
               const sounding = player.playing && isPlayingAt(s, player.time)
+              const share = shareText(coverage, s.track_id)
               const times = `${formatTime(s.query_start)} to ${formatTime(s.query_end)}`
               return (
                 <li
@@ -177,20 +200,23 @@ export function MixSongs({
                         </span>
                       ))}
                   </span>
-                  {canPlay ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="col-start-2 -ml-3 justify-self-start font-normal tabular-nums sm:col-start-3"
-                      aria-label={`Play your clip from ${name}, ${times}`}
-                      onClick={() => void player.play(s.query_start)}
-                    >
-                      <Play className="size-3.5 fill-current" />
-                      {times}
-                    </Button>
-                  ) : (
-                    <span className="col-start-2 tabular-nums sm:col-start-3">{times}</span>
-                  )}
+                  <span className="col-start-2 tabular-nums sm:col-start-3">
+                    {canPlay ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="-ml-3 font-normal"
+                        aria-label={`Play your clip from ${name}, ${times}`}
+                        onClick={() => void player.play(s.query_start)}
+                      >
+                        <Play className="size-3.5 fill-current" />
+                        {times}
+                      </Button>
+                    ) : (
+                      <span className="block">{times}</span>
+                    )}
+                    {share && <span className="block font-medium">{share}</span>}
+                  </span>
                   <span className="col-start-2 justify-self-start sm:col-start-4">
                     <ConfidenceBadge label={s.confidence_label} />
                   </span>

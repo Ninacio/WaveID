@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { motion, useReducedMotion } from "framer-motion"
 import { Pause, Play, SkipBack, SkipForward } from "lucide-react"
 
-import type { MixResponse, MixSection } from "@/lib/api"
+import type { MixResponse } from "@/lib/api"
 import { groundFor } from "@/lib/chladni"
 import type { SetPlayer } from "@/lib/set-player"
 import { useSongNames } from "@/lib/songs"
-import { gaps, isPlayingAt, sectionKeys } from "@/lib/tracklist"
+import { gaps, inRows, isPlayingAt, sectionKeys } from "@/lib/tracklist"
 import { formatTime } from "@/lib/verdict"
 import { Print } from "@/components/lab/print"
 import { Button } from "@/components/ui/button"
@@ -15,20 +15,6 @@ import { Button } from "@/components/ui/button"
 const STEPS = [5, 10, 15, 30, 60, 120, 300, 600, 900]
 /** Seconds an arrow key moves. */
 const NUDGE = 5
-/** Songs that cross for less than this are drawn after one another. */
-const CROSSING = 2
-
-/** Songs playing under another one go on a line of their own. */
-function inRows(sections: MixSection[]): MixSection[][] {
-  const rows: MixSection[][] = []
-  for (const section of sections) {
-    const row = rows.find((r) => section.query_start >= r[r.length - 1].query_end - CROSSING)
-    if (row) row.push(section)
-    else rows.push([section])
-  }
-  return rows
-}
-
 /** The bars of the whole clip, 100 tall, as one path. */
 function drawing(outline: number[]): string {
   return outline

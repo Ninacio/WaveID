@@ -1,7 +1,9 @@
 import type { MixResponse, QueryResponse } from "@/lib/api"
+import { coverageNotes, coverageOf, shareText, type Coverage } from "@/lib/coverage"
 import { count, formatDuration } from "@/lib/format"
 import { mixWords, pairsIn } from "@/lib/pairs"
 import type { NamedSong, NameSong } from "@/lib/songs"
+import { inRows } from "@/lib/tracklist"
 import { headline, moments, pitchChange, speedChange, startTimes } from "@/lib/verdict"
 
 export type Level = QueryResponse["confidence_label"]
@@ -10,6 +12,8 @@ export interface SlipSong extends NamedSong {
   id: string
   /** When it plays in the clip. */
   times: string
+  /** How much of the clip that is, over all its places; empty if it isn't known. */
+  share: string
   /** Where that is in the track. */
   from: string
   /** How it was altered; empty if it wasn't. */
@@ -35,9 +39,15 @@ export interface Slip {
   notes: string[]
   /** How loud the clip is along its length, 0 to 1. */
   outline: number[] | null
-  /** The parts of the clip taken up by a song, as shares of its length. */
-  marks: { from: number; to: number; id: string }[]
+  /** The parts of the clip taken up by a song, as shares of its length. As on the timeline,
+   * songs that play under another one are on lines of their own. */
+  marks: { from: number; to: number; id: string }[][]
 }
+
+const totals = ({ identified, unidentified, whole }: Coverage): Slip["rows"] => [
+  [whole ? "Identified" : "Identified, of the part checked", `${identified}%`],
+  ["Unidentified", `${unidentified}%`],
+]
 
 export function makeSlip({
   filename,
@@ -77,26 +87,33 @@ export function makeSlip({
     )
   }
 
+  const coverage = coverageOf(scan)
+
   if (several && scan) {
     slip.songs = scan.sections.map((s) => ({
       ...nameSong(s.track_id, s.filename),
       id: s.track_id,
       times: `${formatDuration(s.query_start)} to ${formatDuration(s.query_end)}`,
+      share: shareText(coverage, s.track_id),
       from: `From ${formatDuration(s.ref_start)} in the track`,
       changes: [speedChange(s.rate), pitchChange(s.semitones)].filter(Boolean).join(", "),
       level: s.confidence_label,
     }))
-    slip.marks = scan.sections.map((s) => ({
-      from: s.query_start / duration,
-      to: s.query_end / duration,
-      id: s.track_id,
-    }))
+    slip.marks = inRows(scan.sections).map((row) =>
+      row.map((s, i) => ({
+        from: s.query_start / duration,
+        // Up to the next one, so that a short crossing isn't drawn twice.
+        to: Math.min(s.query_end, row[i + 1]?.query_start ?? Infinity) / duration,
+        id: s.track_id,
+      }))
+    )
     slip.verdict = `${count(new Set(slip.songs.map((s) => s.id)).size, "song")} found`
     slip.notes.push(
       ...pairsIn(scan).map((pair) => mixWords(pair, (s) => nameSong(s.track_id, s.filename).name))
     )
-    if (slip.songs.some((s) => s.level === "low")) {
-      slip.notes.push("Low confidence means it may be chance.")
+    if (coverage) {
+      slip.rows.push(...totals(coverage))
+      slip.notes.push(...coverageNotes(coverage))
     }
     return slip
   }
@@ -130,6 +147,9 @@ export function makeSlip({
   }
   const { hits, total } = moments(result, top)
   slip.rows.push(["Moments that line up", `${hits} of ${total}`])
+  // Only where the clip was also gone through part by part, and holds this song alone.
+  const only = coverage?.songs.length === 1 && coverage.songs[0].section.track_id === top.track_id
+  if (coverage && only && level !== "low") slip.rows.push(...totals(coverage))
   if (named.isrc && level !== "low") slip.rows.push(["ISRC", named.isrc])
   return slip
 }

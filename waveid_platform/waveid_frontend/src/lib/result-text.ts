@@ -1,4 +1,5 @@
 import type { MixResponse, QueryResponse } from "@/lib/api"
+import { coverageOf, shareText, totalText } from "@/lib/coverage"
 import { count, formatDuration } from "@/lib/format"
 import { mixWords, pairsIn } from "@/lib/pairs"
 import type { NameSong } from "@/lib/songs"
@@ -47,6 +48,7 @@ export function resultText(
   }
   const sections = scan?.sections ?? []
   const songs = new Set(sections.map((s) => s.track_id)).size
+  const coverage = coverageOf(scan)
   const lines = [`${filename} (${formatDuration(result.query_duration)})`]
   if (!several) lines.push(verdict(result, called))
   else if (!sections.length) lines.push("No songs found yet. The scan was still running.")
@@ -58,12 +60,14 @@ export function resultText(
           `${formatDuration(s.query_start)} to ${formatDuration(s.query_end)}: ${called(s)}`,
           `from ${formatDuration(s.ref_start)} in the track`,
           ...alteration(s.rate, s.semitones),
+          ...[shareText(coverage, s.track_id)].filter(Boolean),
           `${s.confidence_label} confidence`,
         ].join(", ")
       )
     )
   }
   if (scan) lines.push(...pairsIn(scan).map((pair) => mixWords(pair, called)))
+  if (coverage) lines.push(totalText(coverage))
   if (scan && !scan.done && scan.heard > 0) {
     lines.push(`Only the first ${formatDuration(scan.heard)} had been scanned.`)
   }

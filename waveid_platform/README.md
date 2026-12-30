@@ -497,6 +497,10 @@ This takes about 10 minutes. It prints how often the right song is found, and wr
 12 seconds or more are also listed in `layers`, with the `track_id` of the one that gives the
 `beat` and the one whose `voice` is heard over it. Either is `null` if it isn't clear.
 
+The app also shows how much of the clip each song covers, and how much is identified in all.
+Songs that overlap each count in full, and songs with low confidence don't count as identified.
+It measures time in the clip. It says nothing about who owns a song or how royalties are split.
+
 To develop it, build
 mixes with known answers from the development songs (`python -m scripts.shortlist_devset`),
 then score the scan:

@@ -129,6 +129,7 @@ colour that reads on it; use them as pairs.
 | Record | `components/lab/vinyl.tsx` |
 | Timeline of a set, to play from | `components/query/set-timeline.tsx` (`lib/set-player.ts`) |
 | Tracklist to copy or save | `components/query/tracklist-export.tsx` (`lib/tracklist.ts`) |
+| How much of a clip each song covers | `lib/coverage.ts`, shown by `components/query/mix-songs.tsx`, the slip and the exports |
 | Match slip to save or send | `components/query/match-slip.tsx` (what it says in `lib/slip.ts`, drawn by `lib/draw-slip.ts`) |
 | Sand that carries a find | `lib/flying-sand.ts`, sent from `components/query/verdict-view.tsx` |
 | Song in the headline, beside its sleeve | `components/query/song-headline.tsx` |
